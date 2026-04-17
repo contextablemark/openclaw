@@ -32,20 +32,58 @@ function hasScriptSrcAttribute(openTag: string): boolean {
   );
 }
 
-export function buildControlUiCspHeader(opts?: { inlineScriptHashes?: string[] }): string {
+export function buildControlUiCspHeader(opts?: {
+  inlineScriptHashes?: string[];
+  /**
+   * Additional browser origins (bare origin form, e.g. https://example.com) that
+   * extension-tab iframes may be served from. Same-origin framing is always
+   * allowed via `frame-src 'self'`.
+   */
+  frameExtensionOrigins?: string[];
+}): string {
   const hashes = opts?.inlineScriptHashes;
   const scriptSrc = hashes?.length
     ? `script-src 'self' ${hashes.map((h) => `'${h}'`).join(" ")}`
     : "script-src 'self'";
+  const frameOrigins = normalizeFrameOrigins(opts?.frameExtensionOrigins);
+  const frameSrc = frameOrigins.length
+    ? `frame-src 'self' ${frameOrigins.join(" ")}`
+    : "frame-src 'self'";
   return [
     "default-src 'self'",
     "base-uri 'none'",
     "object-src 'none'",
     "frame-ancestors 'none'",
+    frameSrc,
     scriptSrc,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: https:",
     "font-src 'self' https://fonts.gstatic.com",
     "connect-src 'self' ws: wss:",
   ].join("; ");
+}
+
+function normalizeFrameOrigins(raw: string[] | undefined): string[] {
+  if (!raw?.length) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of raw) {
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        continue;
+      }
+      const origin = `${parsed.protocol}//${parsed.host}`;
+      if (seen.has(origin)) {
+        continue;
+      }
+      seen.add(origin);
+      out.push(origin);
+    } catch {
+      // Ignore invalid entries — zod schema rejects them upstream.
+    }
+  }
+  return out;
 }

@@ -36,6 +36,38 @@ describe("buildControlUiCspHeader", () => {
     const csp = buildControlUiCspHeader({ inlineScriptHashes: [] });
     expect(csp).toMatch(/script-src 'self'(?:;|$)/);
   });
+
+  it("declares frame-src 'self' by default so same-origin extension-tab iframes load", () => {
+    const csp = buildControlUiCspHeader();
+    expect(csp).toMatch(/frame-src 'self'(?:;|$)/);
+  });
+
+  it("appends allowlisted extension origins to frame-src", () => {
+    const csp = buildControlUiCspHeader({
+      frameExtensionOrigins: ["https://extensions.example.com"],
+    });
+    expect(csp).toContain("frame-src 'self' https://extensions.example.com");
+  });
+
+  it("deduplicates and normalizes extension origins in frame-src", () => {
+    const csp = buildControlUiCspHeader({
+      frameExtensionOrigins: [
+        "https://a.example.com",
+        "https://a.example.com/",
+        "https://b.example.com",
+      ],
+    });
+    expect(csp).toContain("frame-src 'self' https://a.example.com https://b.example.com");
+  });
+
+  it("ignores invalid or non-http(s) frame extension origins", () => {
+    const csp = buildControlUiCspHeader({
+      frameExtensionOrigins: ["not a url", "file:///etc/passwd", "https://good.example.com"],
+    });
+    expect(csp).toContain("frame-src 'self' https://good.example.com");
+    expect(csp).not.toContain("file:");
+    expect(csp).not.toContain("not a url");
+  });
 });
 
 describe("computeInlineScriptHashes", () => {

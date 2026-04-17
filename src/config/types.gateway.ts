@@ -1,4 +1,5 @@
 import type { SecretInput } from "./types.secrets.js";
+import type { UiTabContribution } from "./types.ui-contributions.js";
 
 export type GatewayBindMode = "auto" | "lan" | "loopback" | "custom" | "tailnet";
 
@@ -97,6 +98,22 @@ export type GatewayControlUiConfig = {
    * Default off; prefer hosted /__openclaw__/canvas or /__openclaw__/a2ui content.
    */
   allowExternalEmbedUrls?: boolean;
+  /**
+   * Admin-declared top-level tab contributions for the Control UI sidebar.
+   * Each entry appears in the sidebar either as an addition to one of the
+   * nav sections (`group` + optional `anchor`) or as a replacement for a
+   * built-in tab (`replaces`). Same-origin `url`s are served from the Gateway
+   * (for example a plugin's HTTP route); cross-origin is blocked unless the
+   * origin is listed in `tabExtensionAllowedOrigins`.
+   */
+  tabExtensions?: UiTabContribution[];
+  /**
+   * DANGEROUS: Additional browser origins (e.g. https://...) that
+   * `tabExtensions` may load from. Same-origin same-port paths do not need to
+   * be listed. Keep this empty unless you intentionally host extension tab
+   * content off-gateway and trust that origin.
+   */
+  tabExtensionAllowedOrigins?: string[];
   /** Allowed browser origins for Control UI/WebChat websocket connections. */
   allowedOrigins?: string[];
   /**

@@ -24,6 +24,10 @@ import {
   SessionSchema,
   SessionSendPolicySchema,
 } from "./zod-schema.session.js";
+import {
+  UiTabContributionSchema,
+  UiTabExtensionAllowedOriginSchema,
+} from "./zod-schema.ui-contributions.js";
 
 const BrowserSnapshotDefaultsSchema = z
   .object({
@@ -684,6 +688,8 @@ export const OpenClawSchema = z
               .union([z.literal("strict"), z.literal("scripts"), z.literal("trusted")])
               .optional(),
             allowExternalEmbedUrls: z.boolean().optional(),
+            tabExtensions: z.array(UiTabContributionSchema).optional(),
+            tabExtensionAllowedOrigins: z.array(UiTabExtensionAllowedOriginSchema).optional(),
             allowedOrigins: z.array(z.string()).optional(),
             dangerouslyAllowHostHeaderOriginFallback: z.boolean().optional(),
             allowInsecureAuth: z.boolean().optional(),

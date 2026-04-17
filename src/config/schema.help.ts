@@ -408,6 +408,41 @@ export const FIELD_HELP: Record<string, string> = {
     'Iframe sandbox policy for hosted Control UI embeds. "strict" disables scripts, "scripts" allows interactive embeds while keeping origin isolation (default), and "trusted" adds `allow-same-origin` for same-site documents that intentionally need stronger privileges.',
   "gateway.controlUi.allowExternalEmbedUrls":
     "DANGEROUS toggle that allows hosted embeds to load absolute external http(s) URLs. Keep this off unless your Control UI intentionally embeds trusted third-party pages; hosted /__openclaw__/canvas and /__openclaw__/a2ui documents do not need it.",
+  "gateway.controlUi.tabExtensions":
+    "Admin-declared top-level tab contributions for the Control UI sidebar. Each entry adds a new tab (with a `group` and optional `anchor`) or replaces a built-in tab (with `replaces`). Use this for iframe or ES-module backed tabs served by a plugin or trusted off-gateway origin. Plugin-declared tabs (from openclaw.plugin.json) merge with this list; on id collision the config entry wins.",
+  "gateway.controlUi.tabExtensions[].id":
+    "Stable id for this contribution. Must not collide with built-in tab ids (use `replaces` to override a built-in) and must not collide with another contribution's id.",
+  "gateway.controlUi.tabExtensions[].replaces":
+    "When set, replaces the named built-in Control UI tab in the sidebar and URL space. The contribution inherits the built-in's nav slot, path, and icon unless overridden. `group`/`anchor` are ignored in this mode.",
+  "gateway.controlUi.tabExtensions[].group":
+    'Nav section this tab appears under. One of "chat", "control", "agent", or "settings". Required for additions; ignored when `replaces` is set.',
+  "gateway.controlUi.tabExtensions[].anchor":
+    "Optional precise placement within the nav section. Use { after: <tabId> }, { before: <tabId> }, { start: true }, or { end: true }. Takes precedence over `order`.",
+  "gateway.controlUi.tabExtensions[].order":
+    "Fallback numeric ordering within the section when `anchor` is not provided. Lower values appear earlier.",
+  "gateway.controlUi.tabExtensions[].kind":
+    'Rendering transport. "module" dynamically imports a JS module exporting a `mount(container, ctx)` function. "iframe" renders the URL inside a sandboxed iframe with postMessage-based auth handshake.',
+  "gateway.controlUi.tabExtensions[].url":
+    "Content URL. A same-origin path like `/v1/my-plugin/ui/mount.js` is recommended; cross-origin URLs are blocked unless their origin is listed in gateway.controlUi.tabExtensionAllowedOrigins.",
+  "gateway.controlUi.tabExtensions[].disabled":
+    "Optional escape hatch: when true the contribution is ignored without removing the entry. Useful for disabling a plugin-declared tab from config.",
+  "gateway.controlUi.tabExtensions[].labelI18nKey":
+    "i18n key resolved against the Control UI i18n store (including translations merged from this contribution). Falls back to `label` when unresolved.",
+  "gateway.controlUi.tabExtensions[].label":
+    "Plain fallback label shown when i18n resolution fails or no key is provided.",
+  "gateway.controlUi.tabExtensions[].subtitleI18nKey": "i18n key for the sidebar subtitle line.",
+  "gateway.controlUi.tabExtensions[].subtitle":
+    "Plain fallback subtitle shown when i18n resolution fails or no key is provided.",
+  "gateway.controlUi.tabExtensions[].translations":
+    "Inline translation bundles keyed by locale tag (for example `en`, `fr`). Merged into the Control UI i18n store at runtime so this contribution's `labelI18nKey`/`subtitleI18nKey` resolve without regenerating the UI locale bundle.",
+  "gateway.controlUi.tabExtensions[].icon":
+    'Icon name recognized by the Control UI icon set. Defaults to "puzzle" for additions and to the built-in tab\'s icon when `replaces` is set.',
+  "gateway.controlUi.tabExtensions[].moduleExportName":
+    'For `kind: "module"` contributions: the named export to call. Defaults to "mount".',
+  "gateway.controlUi.tabExtensions[].iframeSandbox":
+    'For `kind: "iframe"` contributions: override the default sandbox attribute. The default is a conservative "allow-scripts allow-forms" without `allow-same-origin`.',
+  "gateway.controlUi.tabExtensionAllowedOrigins":
+    "DANGEROUS: additional browser origins that `tabExtensions[].url` may load from. Bare origins only (e.g. https://example.com, no path). Same-origin same-port paths do not need to be listed. Keep this empty unless you intentionally host extension tab content off-gateway and trust that origin.",
   "gateway.controlUi.allowedOrigins":
     'Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). Required for non-loopback Control UI deployments unless dangerous Host-header fallback is explicitly enabled. Setting ["*"] means allow any browser origin and should be avoided outside tightly controlled local testing.',
   "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback":

@@ -20806,6 +20806,220 @@ export const GENERATED_BASE_CONFIG_SCHEMA: BaseConfigSchemaResponse = {
                 description:
                   "DANGEROUS toggle that allows hosted embeds to load absolute external http(s) URLs. Keep this off unless your Control UI intentionally embeds trusted third-party pages; hosted /__openclaw__/canvas and /__openclaw__/a2ui documents do not need it.",
               },
+              tabExtensions: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Tab Extension ID",
+                      description:
+                        "Stable id for this contribution. Must not collide with built-in tab ids (use `replaces` to override a built-in) and must not collide with another contribution's id.",
+                    },
+                    replaces: {
+                      type: "string",
+                      title: "Replaces Built-In Tab",
+                      description:
+                        "When set, replaces the named built-in Control UI tab in the sidebar and URL space. The contribution inherits the built-in's nav slot, path, and icon unless overridden. `group`/`anchor` are ignored in this mode.",
+                    },
+                    group: {
+                      anyOf: [
+                        {
+                          type: "string",
+                          const: "chat",
+                        },
+                        {
+                          type: "string",
+                          const: "control",
+                        },
+                        {
+                          type: "string",
+                          const: "agent",
+                        },
+                        {
+                          type: "string",
+                          const: "settings",
+                        },
+                      ],
+                      title: "Nav Section",
+                      description:
+                        'Nav section this tab appears under. One of "chat", "control", "agent", or "settings". Required for additions; ignored when `replaces` is set.',
+                    },
+                    anchor: {
+                      anyOf: [
+                        {
+                          type: "object",
+                          properties: {
+                            after: {
+                              type: "string",
+                              minLength: 1,
+                            },
+                          },
+                          required: ["after"],
+                          additionalProperties: false,
+                        },
+                        {
+                          type: "object",
+                          properties: {
+                            before: {
+                              type: "string",
+                              minLength: 1,
+                            },
+                          },
+                          required: ["before"],
+                          additionalProperties: false,
+                        },
+                        {
+                          type: "object",
+                          properties: {
+                            start: {
+                              type: "boolean",
+                              const: true,
+                            },
+                          },
+                          required: ["start"],
+                          additionalProperties: false,
+                        },
+                        {
+                          type: "object",
+                          properties: {
+                            end: {
+                              type: "boolean",
+                              const: true,
+                            },
+                          },
+                          required: ["end"],
+                          additionalProperties: false,
+                        },
+                      ],
+                      title: "Placement Anchor",
+                      description:
+                        "Optional precise placement within the nav section. Use { after: <tabId> }, { before: <tabId> }, { start: true }, or { end: true }. Takes precedence over `order`.",
+                    },
+                    order: {
+                      type: "integer",
+                      minimum: -9007199254740991,
+                      maximum: 9007199254740991,
+                      title: "Order",
+                      description:
+                        "Fallback numeric ordering within the section when `anchor` is not provided. Lower values appear earlier.",
+                    },
+                    kind: {
+                      anyOf: [
+                        {
+                          type: "string",
+                          const: "module",
+                        },
+                        {
+                          type: "string",
+                          const: "iframe",
+                        },
+                      ],
+                      title: "Transport Kind",
+                      description:
+                        'Rendering transport. "module" dynamically imports a JS module exporting a `mount(container, ctx)` function. "iframe" renders the URL inside a sandboxed iframe with postMessage-based auth handshake.',
+                    },
+                    url: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Content URL",
+                      description:
+                        "Content URL. A same-origin path like `/v1/my-plugin/ui/mount.js` is recommended; cross-origin URLs are blocked unless their origin is listed in gateway.controlUi.tabExtensionAllowedOrigins.",
+                    },
+                    disabled: {
+                      type: "boolean",
+                      title: "Disabled",
+                      description:
+                        "Optional escape hatch: when true the contribution is ignored without removing the entry. Useful for disabling a plugin-declared tab from config.",
+                    },
+                    labelI18nKey: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Label i18n Key",
+                      description:
+                        "i18n key resolved against the Control UI i18n store (including translations merged from this contribution). Falls back to `label` when unresolved.",
+                    },
+                    label: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Label",
+                      description:
+                        "Plain fallback label shown when i18n resolution fails or no key is provided.",
+                    },
+                    subtitleI18nKey: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Subtitle i18n Key",
+                      description: "i18n key for the sidebar subtitle line.",
+                    },
+                    subtitle: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Subtitle",
+                      description:
+                        "Plain fallback subtitle shown when i18n resolution fails or no key is provided.",
+                    },
+                    translations: {
+                      type: "object",
+                      propertyNames: {
+                        type: "string",
+                        minLength: 1,
+                      },
+                      additionalProperties: {
+                        type: "object",
+                        propertyNames: {
+                          type: "string",
+                          minLength: 1,
+                        },
+                        additionalProperties: {
+                          type: "string",
+                        },
+                      },
+                      title: "Inline Translations",
+                      description:
+                        "Inline translation bundles keyed by locale tag (for example `en`, `fr`). Merged into the Control UI i18n store at runtime so this contribution's `labelI18nKey`/`subtitleI18nKey` resolve without regenerating the UI locale bundle.",
+                    },
+                    icon: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Icon",
+                      description:
+                        'Icon name recognized by the Control UI icon set. Defaults to "puzzle" for additions and to the built-in tab\'s icon when `replaces` is set.',
+                    },
+                    moduleExportName: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Module Export Name",
+                      description:
+                        'For `kind: "module"` contributions: the named export to call. Defaults to "mount".',
+                    },
+                    iframeSandbox: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Iframe Sandbox",
+                      description:
+                        'For `kind: "iframe"` contributions: override the default sandbox attribute. The default is a conservative "allow-scripts allow-forms" without `allow-same-origin`.',
+                    },
+                  },
+                  required: ["id", "kind", "url"],
+                  additionalProperties: false,
+                },
+                title: "Control UI Tab Extensions",
+                description:
+                  "Admin-declared top-level tab contributions for the Control UI sidebar. Each entry adds a new tab (with a `group` and optional `anchor`) or replaces a built-in tab (with `replaces`). Use this for iframe or ES-module backed tabs served by a plugin or trusted off-gateway origin. Plugin-declared tabs (from openclaw.plugin.json) merge with this list; on id collision the config entry wins.",
+              },
+              tabExtensionAllowedOrigins: {
+                type: "array",
+                items: {
+                  type: "string",
+                  minLength: 1,
+                },
+                title: "Tab Extension Allowed Origins",
+                description:
+                  "DANGEROUS: additional browser origins that `tabExtensions[].url` may load from. Bare origins only (e.g. https://example.com, no path). Same-origin same-port paths do not need to be listed. Keep this empty unless you intentionally host extension tab content off-gateway and trust that origin.",
+              },
               allowedOrigins: {
                 type: "array",
                 items: {
@@ -24367,6 +24581,96 @@ export const GENERATED_BASE_CONFIG_SCHEMA: BaseConfigSchemaResponse = {
       label: "Allow External Control UI Embed URLs",
       help: "DANGEROUS toggle that allows hosted embeds to load absolute external http(s) URLs. Keep this off unless your Control UI intentionally embeds trusted third-party pages; hosted /__openclaw__/canvas and /__openclaw__/a2ui documents do not need it.",
       tags: ["security", "access", "network", "advanced"],
+    },
+    "gateway.controlUi.tabExtensions": {
+      label: "Control UI Tab Extensions",
+      help: "Admin-declared top-level tab contributions for the Control UI sidebar. Each entry adds a new tab (with a `group` and optional `anchor`) or replaces a built-in tab (with `replaces`). Use this for iframe or ES-module backed tabs served by a plugin or trusted off-gateway origin. Plugin-declared tabs (from openclaw.plugin.json) merge with this list; on id collision the config entry wins.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].id": {
+      label: "Tab Extension ID",
+      help: "Stable id for this contribution. Must not collide with built-in tab ids (use `replaces` to override a built-in) and must not collide with another contribution's id.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].replaces": {
+      label: "Replaces Built-In Tab",
+      help: "When set, replaces the named built-in Control UI tab in the sidebar and URL space. The contribution inherits the built-in's nav slot, path, and icon unless overridden. `group`/`anchor` are ignored in this mode.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].group": {
+      label: "Nav Section",
+      help: 'Nav section this tab appears under. One of "chat", "control", "agent", or "settings". Required for additions; ignored when `replaces` is set.',
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].anchor": {
+      label: "Placement Anchor",
+      help: "Optional precise placement within the nav section. Use { after: <tabId> }, { before: <tabId> }, { start: true }, or { end: true }. Takes precedence over `order`.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].order": {
+      label: "Order",
+      help: "Fallback numeric ordering within the section when `anchor` is not provided. Lower values appear earlier.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].kind": {
+      label: "Transport Kind",
+      help: 'Rendering transport. "module" dynamically imports a JS module exporting a `mount(container, ctx)` function. "iframe" renders the URL inside a sandboxed iframe with postMessage-based auth handshake.',
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].url": {
+      label: "Content URL",
+      help: "Content URL. A same-origin path like `/v1/my-plugin/ui/mount.js` is recommended; cross-origin URLs are blocked unless their origin is listed in gateway.controlUi.tabExtensionAllowedOrigins.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].disabled": {
+      label: "Disabled",
+      help: "Optional escape hatch: when true the contribution is ignored without removing the entry. Useful for disabling a plugin-declared tab from config.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].labelI18nKey": {
+      label: "Label i18n Key",
+      help: "i18n key resolved against the Control UI i18n store (including translations merged from this contribution). Falls back to `label` when unresolved.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].label": {
+      label: "Label",
+      help: "Plain fallback label shown when i18n resolution fails or no key is provided.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].subtitleI18nKey": {
+      label: "Subtitle i18n Key",
+      help: "i18n key for the sidebar subtitle line.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].subtitle": {
+      label: "Subtitle",
+      help: "Plain fallback subtitle shown when i18n resolution fails or no key is provided.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].translations": {
+      label: "Inline Translations",
+      help: "Inline translation bundles keyed by locale tag (for example `en`, `fr`). Merged into the Control UI i18n store at runtime so this contribution's `labelI18nKey`/`subtitleI18nKey` resolve without regenerating the UI locale bundle.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].icon": {
+      label: "Icon",
+      help: 'Icon name recognized by the Control UI icon set. Defaults to "puzzle" for additions and to the built-in tab\'s icon when `replaces` is set.',
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].moduleExportName": {
+      label: "Module Export Name",
+      help: 'For `kind: "module"` contributions: the named export to call. Defaults to "mount".',
+      tags: ["network"],
+    },
+    "gateway.controlUi.tabExtensions[].iframeSandbox": {
+      label: "Iframe Sandbox",
+      help: 'For `kind: "iframe"` contributions: override the default sandbox attribute. The default is a conservative "allow-scripts allow-forms" without `allow-same-origin`.',
+      tags: ["network", "storage"],
+    },
+    "gateway.controlUi.tabExtensionAllowedOrigins": {
+      label: "Tab Extension Allowed Origins",
+      help: "DANGEROUS: additional browser origins that `tabExtensions[].url` may load from. Bare origins only (e.g. https://example.com, no path). Same-origin same-port paths do not need to be listed. Keep this empty unless you intentionally host extension tab content off-gateway and trust that origin.",
+      tags: ["access", "network"],
     },
     "gateway.controlUi.allowedOrigins": {
       label: "Control UI Allowed Origins",
