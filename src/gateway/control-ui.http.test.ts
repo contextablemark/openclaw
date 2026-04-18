@@ -172,8 +172,38 @@ describe("handleControlUiHttpRequest", () => {
         const csp = setHeader.mock.calls.find((call) => call[0] === "Content-Security-Policy")?.[1];
         expect(typeof csp).toBe("string");
         expect(String(csp)).toContain("frame-ancestors 'none'");
+        expect(String(csp)).toContain("frame-src 'self'");
         expect(String(csp)).toContain("script-src 'self'");
         expect(String(csp)).not.toContain("script-src 'self' 'unsafe-inline'");
+      },
+    });
+  });
+
+  it("appends tab extension allowed origins to the Control UI frame-src CSP directive", async () => {
+    await withControlUiRoot({
+      fn: async (tmp) => {
+        const { res, setHeader } = makeMockHttpResponse();
+        const handled = handleControlUiHttpRequest(
+          { url: "/", method: "GET" } as IncomingMessage,
+          res,
+          {
+            root: { kind: "resolved", path: tmp },
+            config: {
+              gateway: {
+                controlUi: {
+                  tabExtensionAllowedOrigins: ["https://extensions.example.com"],
+                },
+              },
+            },
+          },
+        );
+        expect(handled).toBe(true);
+        const csp = setHeader.mock.calls
+          .filter((call) => call[0] === "Content-Security-Policy")
+          .map((call) => String(call[1]))
+          .find((value) => value.includes("frame-src"));
+        expect(csp).toBeDefined();
+        expect(csp).toContain("frame-src 'self' https://extensions.example.com");
       },
     });
   });

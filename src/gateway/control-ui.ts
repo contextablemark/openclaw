@@ -121,11 +121,22 @@ type ControlUiAvatarMeta = {
   avatarUrl: string | null;
 };
 
-function applyControlUiSecurityHeaders(res: ServerResponse) {
+function applyControlUiSecurityHeaders(
+  res: ServerResponse,
+  opts?: { frameExtensionOrigins?: string[] },
+) {
   res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Content-Security-Policy", buildControlUiCspHeader());
+  res.setHeader(
+    "Content-Security-Policy",
+    buildControlUiCspHeader({ frameExtensionOrigins: opts?.frameExtensionOrigins }),
+  );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
+}
+
+function resolveFrameExtensionOrigins(config: OpenClawConfig | undefined): string[] | undefined {
+  const raw = config?.gateway?.controlUi?.tabExtensionAllowedOrigins;
+  return raw && raw.length > 0 ? raw : undefined;
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {
@@ -291,7 +302,9 @@ export async function handleControlUiAssistantMediaRequest(
     return false;
   }
 
-  applyControlUiSecurityHeaders(res);
+  applyControlUiSecurityHeaders(res, {
+    frameExtensionOrigins: resolveFrameExtensionOrigins(opts?.config),
+  });
   if (opts?.auth) {
     const token = resolveAssistantMediaAuthToken(req);
     const authResult = await authorizeHttpGatewayConnect({
@@ -456,12 +469,19 @@ function serveResolvedFile(res: ServerResponse, filePath: string, body: Buffer) 
   res.end(body);
 }
 
-function serveResolvedIndexHtml(res: ServerResponse, body: string) {
+function serveResolvedIndexHtml(
+  res: ServerResponse,
+  body: string,
+  opts?: { frameExtensionOrigins?: string[] },
+) {
   const hashes = computeInlineScriptHashes(body);
   if (hashes.length > 0) {
     res.setHeader(
       "Content-Security-Policy",
-      buildControlUiCspHeader({ inlineScriptHashes: hashes }),
+      buildControlUiCspHeader({
+        inlineScriptHashes: hashes,
+        frameExtensionOrigins: opts?.frameExtensionOrigins,
+      }),
     );
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -549,20 +569,21 @@ export function handleControlUiHttpRequest(
   if (route.kind === "not-control-ui") {
     return false;
   }
+  const frameExtensionOrigins = resolveFrameExtensionOrigins(opts?.config);
   if (route.kind === "not-found") {
-    applyControlUiSecurityHeaders(res);
+    applyControlUiSecurityHeaders(res, { frameExtensionOrigins });
     respondControlUiNotFound(res);
     return true;
   }
   if (route.kind === "redirect") {
-    applyControlUiSecurityHeaders(res);
+    applyControlUiSecurityHeaders(res, { frameExtensionOrigins });
     res.statusCode = 302;
     res.setHeader("Location", route.location);
     res.end();
     return true;
   }
 
-  applyControlUiSecurityHeaders(res);
+  applyControlUiSecurityHeaders(res, { frameExtensionOrigins });
 
   const bootstrapConfigPath = basePath
     ? `${basePath}${CONTROL_UI_BOOTSTRAP_CONFIG_PATH}`
@@ -681,7 +702,9 @@ export function handleControlUiHttpRequest(
         return true;
       }
       if (path.basename(safeFile.path) === "index.html") {
-        serveResolvedIndexHtml(res, fs.readFileSync(safeFile.fd, "utf8"));
+        serveResolvedIndexHtml(res, fs.readFileSync(safeFile.fd, "utf8"), {
+          frameExtensionOrigins,
+        });
         return true;
       }
       serveResolvedFile(res, safeFile.path, fs.readFileSync(safeFile.fd));
@@ -709,7 +732,9 @@ export function handleControlUiHttpRequest(
       if (respondHeadForFile(req, res, safeIndex.path)) {
         return true;
       }
-      serveResolvedIndexHtml(res, fs.readFileSync(safeIndex.fd, "utf8"));
+      serveResolvedIndexHtml(res, fs.readFileSync(safeIndex.fd, "utf8"), {
+        frameExtensionOrigins,
+      });
       return true;
     } finally {
       fs.closeSync(safeIndex.fd);

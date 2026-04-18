@@ -1219,7 +1219,7 @@ export function attachGatewayWsMessageHandler(params: {
             ? (buildCanvasScopedHostUrl(canvasHostUrl, canvasCapability) ?? canvasHostUrl)
             : canvasHostUrl;
         const uiTabContributions = (() => {
-          if (!isOperatorUiClient(connectParams.client.id)) {
+          if (!isOperatorUiClient(connectParams.client)) {
             return undefined;
           }
           try {
