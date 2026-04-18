@@ -94,6 +94,12 @@ export type AppViewState = {
   nodesLoading: boolean;
   nodes: Array<Record<string, unknown>>;
   chatNewMessagesBelow: boolean;
+  /**
+   * Monotonically-increasing reload nonce per contributed extension tab. Bumped
+   * by refreshActiveTab() when the user clicks the active tab so the
+   * extension-tab view remounts/reloads its content.
+   */
+  extensionTabReloadNonces: Record<string, number>;
   navDrawerOpen: boolean;
   sidebarOpen: boolean;
   sidebarContent: SidebarContent | null;

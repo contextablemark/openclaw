@@ -81,6 +81,7 @@ type SettingsHost = {
   wikiMemoryPalaceLoading: boolean;
   wikiMemoryPalaceError: string | null;
   wikiMemoryPalace: null;
+  extensionTabReloadNonces: Record<string, number>;
 };
 
 function setTestWindowUrl(urlString: string) {
@@ -172,6 +173,7 @@ const createHost = (tab: Tab): SettingsHost => ({
   dreamDiaryError: null,
   dreamDiaryPath: null,
   dreamDiaryContent: null,
+  extensionTabReloadNonces: {},
   wikiImportInsightsLoading: false,
   wikiImportInsightsError: null,
   wikiImportInsights: null,

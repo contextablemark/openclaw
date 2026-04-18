@@ -94,6 +94,7 @@ function createHost(agentsPanel: AgentsPanel): Parameters<typeof refreshActiveTa
     dreamDiaryError: null,
     dreamDiaryPath: null,
     dreamDiaryContent: null,
+    extensionTabReloadNonces: {},
   } as Parameters<typeof refreshActiveTab>[0];
 }
 

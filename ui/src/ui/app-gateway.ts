@@ -2,6 +2,7 @@ import {
   GATEWAY_EVENT_UPDATE_AVAILABLE,
   type GatewayUpdateAvailableEventPayload,
 } from "../../../src/gateway/events.js";
+import { i18n, type Locale } from "../i18n/index.ts";
 import {
   CHAT_SESSIONS_ACTIVE_MINUTES,
   clearPendingQueueItemsForRun,
@@ -48,7 +49,7 @@ import {
   type GatewayHelloOk,
 } from "./gateway.ts";
 import { GatewayBrowserClient } from "./gateway.ts";
-import type { Tab } from "./navigation.ts";
+import { setExtensionTabs, type ExtensionTabContribution, type Tab } from "./navigation.ts";
 import type { UiSettings } from "./storage.ts";
 import type {
   AgentsListResult,
@@ -272,6 +273,7 @@ export function connectGateway(host: GatewayHost, options?: ConnectGatewayOption
       host.lastErrorCode = null;
       host.hello = hello;
       applySnapshot(host, hello);
+      applyExtensionTabsFromHello(hello);
       // Reset orphaned chat run state from before disconnect.
       // Any in-flight run's final event was lost during the disconnect window.
       host.chatRunId = null;
@@ -584,6 +586,32 @@ function handleGatewayEventUnsafe(host: GatewayHost, evt: GatewayEventFrame) {
     const payload = evt.payload as GatewayUpdateAvailableEventPayload | undefined;
     host.updateAvailable = payload?.updateAvailable ?? null;
   }
+}
+
+/**
+ * Replace the Control UI's extension-tab registry with the contributions
+ * embedded in the hello-ok frame, and merge any inline translation bundles
+ * into the i18n store. Called on every (re)connect so stale entries from a
+ * previous gateway don't leak across reconnects.
+ */
+export function applyExtensionTabsFromHello(hello: GatewayHelloOk): void {
+  const raw = (hello as { uiTabs?: unknown }).uiTabs;
+  const contributions = Array.isArray(raw) ? (raw as ExtensionTabContribution[]) : [];
+  // Drop any previously merged dynamic translations before installing the new
+  // bundle so stale keys from the prior connection don't linger.
+  i18n.clearDynamicTranslations();
+  for (const entry of contributions) {
+    if (!entry?.translations) {
+      continue;
+    }
+    for (const [locale, dict] of Object.entries(entry.translations)) {
+      if (!locale || !dict) {
+        continue;
+      }
+      i18n.mergeDynamicTranslations(locale as Locale, dict);
+    }
+  }
+  setExtensionTabs(contributions);
 }
 
 export function applySnapshot(host: GatewayHost, hello: GatewayHelloOk) {

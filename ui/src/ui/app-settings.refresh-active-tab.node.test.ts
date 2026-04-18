@@ -149,4 +149,18 @@ describe("refreshActiveTab", () => {
     expect(mocks.loadLogsMock).toHaveBeenCalledWith(host, { reset: true });
     expect(mocks.scheduleLogsScrollMock).toHaveBeenCalledWith(host, true);
   });
+
+  it("bumps the extension tab reload nonce for a contributed tab", async () => {
+    const host = {
+      ...createHost(),
+      tab: "copilot",
+      extensionTabReloadNonces: {} as Record<string, number>,
+    };
+    await refreshActiveTab(host as never);
+    expect(host.extensionTabReloadNonces.copilot).toBe(1);
+    await refreshActiveTab(host as never);
+    expect(host.extensionTabReloadNonces.copilot).toBe(2);
+    expect(mocks.loadConfigMock).not.toHaveBeenCalled();
+    expect(mocks.loadLogsMock).not.toHaveBeenCalled();
+  });
 });

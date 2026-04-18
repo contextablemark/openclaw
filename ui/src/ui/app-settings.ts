@@ -91,6 +91,7 @@ type SettingsHost = {
   dreamDiaryError: string | null;
   dreamDiaryPath: string | null;
   dreamDiaryContent: string | null;
+  extensionTabReloadNonces: Record<string, number>;
 };
 
 type SettingsAppHost = SettingsHost &
@@ -366,6 +367,19 @@ export async function refreshActiveTab(host: SettingsHost) {
       await loadLogs(app, { reset: true });
       scheduleLogsScroll(host as unknown as Parameters<typeof scheduleLogsScroll>[0], true);
       return;
+    default: {
+      // Extension-contributed tabs own their own lifecycle. Refreshing just
+      // bumps the per-tab reload nonce so the extension-tab view re-renders
+      // and the module-kind mount or iframe reload can take effect.
+      if (typeof host.tab === "string" && host.tab.length > 0) {
+        const prev = host.extensionTabReloadNonces[host.tab] ?? 0;
+        host.extensionTabReloadNonces = {
+          ...host.extensionTabReloadNonces,
+          [host.tab]: prev + 1,
+        };
+      }
+      return;
+    }
   }
 }
 

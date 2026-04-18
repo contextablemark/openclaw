@@ -120,7 +120,15 @@ import {
 import { buildExternalLinkRel, EXTERNAL_LINK_TARGET } from "./external-link.ts";
 import "./components/dashboard-header.ts";
 import { icons } from "./icons.ts";
-import { normalizeBasePath, TAB_GROUPS, subtitleForTab, titleForTab } from "./navigation.ts";
+import {
+  getExtensionTabById,
+  getReplacementFor,
+  isExtensionTab,
+  normalizeBasePath,
+  subtitleForTab,
+  TAB_GROUPS,
+  titleForTab,
+} from "./navigation.ts";
 import { isPluginEnabledInConfigSnapshot } from "./plugin-activation.ts";
 import { agentLogoUrl } from "./views/agents-utils.ts";
 import {
@@ -146,6 +154,11 @@ import {
 } from "./views/cron-quick-create.ts";
 import { renderDreaming } from "./views/dreaming.ts";
 import { renderExecApprovalPrompt } from "./views/exec-approval.ts";
+import {
+  buildExtensionTabContext,
+  renderExtensionTab,
+  type ExtensionTabContext,
+} from "./views/extension-tab.ts";
 import { renderGatewayUrlConfirmation } from "./views/gateway-url-confirmation.ts";
 import { renderLoginGate } from "./views/login-gate.ts";
 import { renderOverview } from "./views/overview.ts";
@@ -673,6 +686,23 @@ export function renderApp(state: AppViewState) {
   const showToolCalls = state.onboarding ? true : state.settings.chatShowToolCalls;
   const assistantAvatarUrl = resolveAssistantAvatarUrl(state);
   const chatAvatarUrl = state.chatAvatarUrl ?? assistantAvatarUrl ?? null;
+  const chatReplacement = getReplacementFor("chat");
+  const extensionTabResolvedTheme: "light" | "dark" = state.themeResolved.includes("light")
+    ? "light"
+    : "dark";
+  const extensionTabThemeMode: "light" | "dark" =
+    state.themeMode === "light" || state.themeMode === "dark"
+      ? state.themeMode
+      : extensionTabResolvedTheme;
+  const extensionTabCtx: ExtensionTabContext = buildExtensionTabContext({
+    gatewayUrl: state.settings.gatewayUrl,
+    authToken: state.settings.token,
+    sessionKey: state.sessionKey,
+    basePath: state.basePath ?? "",
+    themeMode: extensionTabThemeMode,
+    themeResolved: extensionTabResolvedTheme,
+    reloadNonce: state.extensionTabReloadNonces[state.tab] ?? 0,
+  });
   const configValue =
     state.configForm ?? (state.configSnapshot?.config as Record<string, unknown> | null);
   const configuredDreaming = resolveConfiguredDreaming(configValue);
@@ -2192,7 +2222,10 @@ export function renderApp(state: AppViewState) {
               }),
             )
           : nothing}
-        ${state.tab === "chat"
+        ${state.tab === "chat" && chatReplacement
+          ? renderExtensionTab({ contribution: chatReplacement, ctx: extensionTabCtx })
+          : nothing}
+        ${state.tab === "chat" && !chatReplacement
           ? renderChat({
               sessionKey: state.sessionKey,
               onSessionKeyChange: (next) => {
@@ -2400,6 +2433,14 @@ export function renderApp(state: AppViewState) {
               onRepairDreamingArtifacts: () => repairDreamingArtifacts(state),
               onRequestUpdate: requestHostUpdate,
             })
+          : nothing}
+        ${isExtensionTab(state.tab)
+          ? (() => {
+              const contrib = getExtensionTabById(state.tab as string);
+              return contrib
+                ? renderExtensionTab({ contribution: contrib, ctx: extensionTabCtx })
+                : nothing;
+            })()
           : nothing}
       </main>
       ${renderExecApprovalPrompt(state)} ${renderGatewayUrlConfirmation(state)} ${nothing}
