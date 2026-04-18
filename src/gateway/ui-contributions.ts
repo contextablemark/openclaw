@@ -16,11 +16,17 @@
  * already-parsed inputs and receive a sanitized, deterministic list.
  */
 
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 import {
   UI_BUILTIN_TAB_IDS,
   type UiBuiltinTabId,
   type UiTabContribution,
 } from "../config/types.ui-contributions.js";
+import {
+  normalizePluginsConfigWithResolver,
+  resolvePluginActivationState,
+} from "../plugins/config-policy.js";
+import { loadPluginManifestRegistry } from "../plugins/manifest-registry.js";
 
 export type UiContributionSource = { kind: "config" } | { kind: "plugin"; pluginId: string };
 
@@ -238,6 +244,74 @@ function normalizeAllowedOrigins(raw: ReadonlyArray<string> | undefined): Set<st
     }
   }
   return out;
+}
+
+/**
+ * Minimal view of a plugin record needed to resolve UI tab contributions.
+ * Exported separately from `loadPluginManifestRegistry` so this module can be
+ * unit-tested without touching the filesystem.
+ */
+export type PluginUiTabSource = {
+  id: string;
+  origin: import("../plugins/plugin-origin.types.js").PluginOrigin;
+  enabledByDefault?: boolean;
+  uiTabs?: ReadonlyArray<UiTabContribution>;
+};
+
+/**
+ * Pure helper that filters plugin sources by enablement and calls the
+ * aggregator. Suitable for unit tests that construct fake plugin records.
+ */
+export function aggregateUiContributionsForConfig(params: {
+  config: OpenClawConfig;
+  pluginSources: ReadonlyArray<PluginUiTabSource>;
+}): AggregateUiContributionsResult {
+  const normalizedPluginsConfig = normalizePluginsConfigWithResolver(params.config.plugins);
+  const pluginContributions: PluginUiContributionGroup[] = [];
+  for (const record of params.pluginSources) {
+    if (!record.uiTabs?.length) {
+      continue;
+    }
+    const activation = resolvePluginActivationState({
+      id: record.id,
+      origin: record.origin,
+      config: normalizedPluginsConfig,
+      rootConfig: params.config,
+      enabledByDefault: record.enabledByDefault,
+    });
+    if (!activation.enabled) {
+      continue;
+    }
+    pluginContributions.push({ pluginId: record.id, tabs: record.uiTabs });
+  }
+  return aggregateUiContributions({
+    pluginContributions,
+    configContributions: params.config.gateway?.controlUi?.tabExtensions ?? [],
+    allowedCrossOrigins: params.config.gateway?.controlUi?.tabExtensionAllowedOrigins,
+  });
+}
+
+/**
+ * Top-level helper used by the gateway when building the `hello-ok` frame:
+ * loads the plugin manifest registry, collects `uiTabs` from enabled plugins,
+ * merges with admin-declared contributions from
+ * `gateway.controlUi.tabExtensions`, and returns the validated list. Warnings
+ * are returned alongside so the caller can log them.
+ */
+export function resolveUiTabContributionsForHello(params: {
+  config: OpenClawConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): AggregateUiContributionsResult {
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  return aggregateUiContributionsForConfig({
+    config: params.config,
+    pluginSources: registry.plugins,
+  });
 }
 
 function isUrlAllowed(url: string, allowedOrigins: Set<string>): boolean {

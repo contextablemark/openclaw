@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { GatewayClientIdSchema, GatewayClientModeSchema, NonEmptyString } from "./primitives.js";
 import { SnapshotSchema, StateVersionSchema } from "./snapshot.js";
+import { UiTabContributionSchema } from "./ui-contributions.js";
 
 export const TickEventSchema = Type.Object(
   {
@@ -121,6 +122,12 @@ export const HelloOkSchema = Type.Object(
       },
       { additionalProperties: false },
     ),
+    /**
+     * Aggregated Control UI top-level tab contributions (plugin manifests +
+     * `gateway.controlUi.tabExtensions`). Absent when the gateway has nothing
+     * to contribute; older clients ignore the field.
+     */
+    uiTabs: Type.Optional(Type.Array(UiTabContributionSchema)),
   },
   { additionalProperties: false },
 );

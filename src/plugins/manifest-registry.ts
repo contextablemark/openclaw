@@ -107,6 +107,7 @@ export type PluginManifestRecord = {
   schemaCacheKey?: string;
   configSchema?: Record<string, unknown>;
   configUiHints?: Record<string, PluginConfigUiHint>;
+  uiTabs?: PluginManifest["uiTabs"];
   contracts?: PluginManifestContracts;
   configContracts?: PluginManifestConfigContracts;
   channelConfigs?: Record<string, PluginManifestChannelConfig>;
@@ -351,6 +352,7 @@ function buildRecord(params: {
     schemaCacheKey: params.schemaCacheKey,
     configSchema: params.configSchema,
     configUiHints: params.manifest.uiHints,
+    uiTabs: params.manifest.uiTabs,
     contracts: params.manifest.contracts,
     configContracts: params.manifest.configContracts,
     channelConfigs,

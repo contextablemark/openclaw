@@ -91,6 +91,7 @@ import {
 import { handleGatewayRequest } from "../../server-methods.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../../server-methods/types.js";
 import { formatError } from "../../server-utils.js";
+import { resolveUiTabContributionsForHello } from "../../ui-contributions.js";
 import { formatForLog, logWs } from "../../ws-log.js";
 import { truncateCloseReason } from "../close-reason.js";
 import {
@@ -1217,6 +1218,27 @@ export function attachGatewayWsMessageHandler(params: {
           canvasHostUrl && canvasCapability
             ? (buildCanvasScopedHostUrl(canvasHostUrl, canvasCapability) ?? canvasHostUrl)
             : canvasHostUrl;
+        const uiTabContributions = (() => {
+          if (!isOperatorUiClient(connectParams.client.id)) {
+            return undefined;
+          }
+          try {
+            const result = resolveUiTabContributionsForHello({ config: configSnapshot });
+            for (const warning of result.warnings) {
+              logGateway.warn("ui-tab-extension: " + warning.message, {
+                code: warning.code,
+                contributionId: warning.contributionId,
+                source: warning.source,
+              });
+            }
+            return result.contributions.length > 0 ? result.contributions : undefined;
+          } catch (err) {
+            logGateway.warn("ui-tab-extension: failed to resolve tab contributions", {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return undefined;
+          }
+        })();
         const helloOk = {
           type: "hello-ok",
           protocol: PROTOCOL_VERSION,
@@ -1243,6 +1265,7 @@ export function attachGatewayWsMessageHandler(params: {
             maxBufferedBytes: MAX_BUFFERED_BYTES,
             tickIntervalMs: TICK_INTERVAL_MS,
           },
+          ...(uiTabContributions ? { uiTabs: uiTabContributions } : {}),
         };
 
         clearHandshakeTimer();

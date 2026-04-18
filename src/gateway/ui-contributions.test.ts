@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { UiTabContribution } from "../config/types.ui-contributions.js";
-import { aggregateUiContributions } from "./ui-contributions.js";
+import {
+  aggregateUiContributions,
+  aggregateUiContributionsForConfig,
+  type PluginUiTabSource,
+} from "./ui-contributions.js";
 
 function addition(overrides: Partial<UiTabContribution> = {}): UiTabContribution {
   return {
@@ -257,5 +262,123 @@ describe("aggregateUiContributions", () => {
       kind: "plugin",
       pluginId: "memory-rebac",
     });
+  });
+});
+
+describe("aggregateUiContributionsForConfig", () => {
+  const baseConfig: OpenClawConfig = {};
+
+  function configWith(overrides: Partial<OpenClawConfig["gateway"]> = {}): OpenClawConfig {
+    return {
+      ...baseConfig,
+      gateway: {
+        ...overrides,
+        controlUi: {
+          ...overrides.controlUi,
+        },
+      },
+    };
+  }
+
+  function bundledPlugin(
+    id: string,
+    uiTabs: UiTabContribution[],
+    overrides: Partial<PluginUiTabSource> = {},
+  ): PluginUiTabSource {
+    return { id, origin: "bundled", enabledByDefault: true, uiTabs, ...overrides };
+  }
+
+  it("returns tabs from enabled bundled plugins without touching the filesystem", () => {
+    const result = aggregateUiContributionsForConfig({
+      config: configWith(),
+      pluginSources: [bundledPlugin("clawg-ui", [addition()])],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.source).toEqual({ kind: "plugin", pluginId: "clawg-ui" });
+  });
+
+  it("filters out disabled plugins", () => {
+    const config: OpenClawConfig = {
+      ...baseConfig,
+      plugins: { entries: { "clawg-ui": { enabled: false } } },
+    };
+    const result = aggregateUiContributionsForConfig({
+      config,
+      pluginSources: [bundledPlugin("clawg-ui", [addition()])],
+    });
+    expect(result.contributions).toEqual([]);
+  });
+
+  it("filters out workspace plugins unless explicitly allowed", () => {
+    const result = aggregateUiContributionsForConfig({
+      config: configWith(),
+      pluginSources: [
+        {
+          id: "workspace-tab",
+          origin: "workspace",
+          enabledByDefault: false,
+          uiTabs: [addition({ id: "workspace-tab" })],
+        },
+      ],
+    });
+    expect(result.contributions).toEqual([]);
+  });
+
+  it("keeps workspace plugins explicitly allowed via config", () => {
+    const config: OpenClawConfig = {
+      ...baseConfig,
+      plugins: {
+        allow: ["workspace-tab"],
+        entries: { "workspace-tab": { enabled: true } },
+      },
+    };
+    const result = aggregateUiContributionsForConfig({
+      config,
+      pluginSources: [
+        {
+          id: "workspace-tab",
+          origin: "workspace",
+          enabledByDefault: false,
+          uiTabs: [addition({ id: "workspace-tab" })],
+        },
+      ],
+    });
+    expect(result.contributions).toHaveLength(1);
+  });
+
+  it("merges admin-declared tabExtensions with enabled plugin tabs", () => {
+    const config: OpenClawConfig = {
+      gateway: {
+        controlUi: {
+          tabExtensions: [addition({ id: "admin-tab", label: "Admin" })],
+        },
+      },
+    };
+    const result = aggregateUiContributionsForConfig({
+      config,
+      pluginSources: [bundledPlugin("clawg-ui", [addition({ id: "copilot" })])],
+    });
+    expect(result.contributions.map((c) => c.id)).toEqual(["copilot", "admin-tab"]);
+    expect(result.contributions[0]?.source).toEqual({ kind: "plugin", pluginId: "clawg-ui" });
+    expect(result.contributions[1]?.source).toEqual({ kind: "config" });
+  });
+
+  it("passes tabExtensionAllowedOrigins through to the aggregator", () => {
+    const config: OpenClawConfig = {
+      gateway: {
+        controlUi: {
+          tabExtensionAllowedOrigins: ["https://extensions.example.com"],
+        },
+      },
+    };
+    const result = aggregateUiContributionsForConfig({
+      config,
+      pluginSources: [
+        bundledPlugin("x", [addition({ url: "https://extensions.example.com/mount.js" })]),
+      ],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions).toHaveLength(1);
   });
 });

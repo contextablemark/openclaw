@@ -84,6 +84,7 @@ public struct HelloOk: Codable, Sendable {
     public let canvashosturl: String?
     public let auth: [String: AnyCodable]?
     public let policy: [String: AnyCodable]
+    public let uitabs: [[String: AnyCodable]]?
 
     public init(
         type: String,
@@ -93,7 +94,8 @@ public struct HelloOk: Codable, Sendable {
         snapshot: Snapshot,
         canvashosturl: String?,
         auth: [String: AnyCodable]?,
-        policy: [String: AnyCodable])
+        policy: [String: AnyCodable],
+        uitabs: [[String: AnyCodable]]?)
     {
         self.type = type
         self._protocol = _protocol
@@ -103,6 +105,7 @@ public struct HelloOk: Codable, Sendable {
         self.canvashosturl = canvashosturl
         self.auth = auth
         self.policy = policy
+        self.uitabs = uitabs
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -114,6 +117,7 @@ public struct HelloOk: Codable, Sendable {
         case canvashosturl = "canvasHostUrl"
         case auth
         case policy
+        case uitabs = "uiTabs"
     }
 }
 
