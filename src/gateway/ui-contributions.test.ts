@@ -150,4 +150,112 @@ describe("aggregateUiContributions", () => {
     expect(aggregated?.translations).not.toBe(original.translations);
     expect(aggregated?.translations?.en).not.toBe(original.translations?.en);
   });
+
+  it("tags config contributions with a config source", () => {
+    const result = aggregateUiContributions({ configContributions: [addition()] });
+    expect(result.contributions[0]?.source).toEqual({ kind: "config" });
+  });
+
+  it("accepts plugin contributions and tags them with the plugin id", () => {
+    const result = aggregateUiContributions({
+      pluginContributions: [{ pluginId: "clawg-ui", tabs: [addition()] }],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.source).toEqual({ kind: "plugin", pluginId: "clawg-ui" });
+  });
+
+  it("flags additions missing both labelI18nKey and label", () => {
+    const result = aggregateUiContributions({
+      configContributions: [addition({ label: undefined })],
+    });
+    expect(result.contributions).toEqual([]);
+    expect(result.warnings[0]?.code).toBe("missing-label");
+  });
+
+  it("does not flag replacements missing a label (inherit from built-in)", () => {
+    const result = aggregateUiContributions({
+      configContributions: [replacement({ label: undefined })],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions).toHaveLength(1);
+  });
+
+  it("config shadows plugin when both declare the same id", () => {
+    const result = aggregateUiContributions({
+      pluginContributions: [{ pluginId: "clawg-ui", tabs: [addition({ label: "Plugin label" })] }],
+      configContributions: [addition({ label: "Admin override" })],
+    });
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.label).toBe("Admin override");
+    expect(result.contributions[0]?.source).toEqual({ kind: "config" });
+    expect(result.warnings.map((w) => w.code)).toContain("shadowed-by-config");
+  });
+
+  it("config replacement overrides a plugin replacement of the same built-in", () => {
+    const result = aggregateUiContributions({
+      pluginContributions: [
+        {
+          pluginId: "clawg-ui",
+          tabs: [replacement({ id: "plugin-chat" })],
+        },
+      ],
+      configContributions: [replacement({ id: "plugin-chat", label: "Admin" })],
+    });
+    // Config entry with same id replaces the plugin entry; only one
+    // replacement of "chat" exists, so no duplicate-replacement warning.
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.source).toEqual({ kind: "config" });
+    expect(result.warnings.map((w) => w.code)).toContain("shadowed-by-config");
+    expect(result.warnings.map((w) => w.code)).not.toContain("duplicate-replacement");
+  });
+
+  it("rejects plugin entry that collides with an already-claimed replacement slot", () => {
+    const result = aggregateUiContributions({
+      pluginContributions: [
+        {
+          pluginId: "first",
+          tabs: [replacement({ id: "first-chat" })],
+        },
+        {
+          pluginId: "second",
+          tabs: [replacement({ id: "second-chat" })],
+        },
+      ],
+    });
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.id).toBe("first-chat");
+    expect(result.warnings[0]?.code).toBe("duplicate-replacement");
+    expect(result.warnings[0]?.source).toEqual({ kind: "plugin", pluginId: "second" });
+  });
+
+  it("processes plugin contributions before config contributions", () => {
+    const result = aggregateUiContributions({
+      pluginContributions: [{ pluginId: "alpha", tabs: [addition({ id: "alpha-tab" })] }],
+      configContributions: [addition({ id: "admin-tab" })],
+    });
+    expect(result.contributions.map((c) => c.id)).toEqual(["alpha-tab", "admin-tab"]);
+  });
+
+  it("handles multi-plugin contribution groups", () => {
+    const result = aggregateUiContributions({
+      pluginContributions: [
+        {
+          pluginId: "clawg-ui",
+          tabs: [addition({ id: "copilot", group: "chat" })],
+        },
+        {
+          pluginId: "memory-rebac",
+          tabs: [addition({ id: "memory", group: "agent" })],
+        },
+      ],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions.map((c) => c.id)).toEqual(["copilot", "memory"]);
+    expect(result.contributions[0]?.source).toEqual({ kind: "plugin", pluginId: "clawg-ui" });
+    expect(result.contributions[1]?.source).toEqual({
+      kind: "plugin",
+      pluginId: "memory-rebac",
+    });
+  });
 });

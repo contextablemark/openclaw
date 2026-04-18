@@ -363,6 +363,56 @@ Each field hint can include:
 | `sensitive`   | `boolean`  | Marks the field as secret or sensitive. |
 | `placeholder` | `string`   | Placeholder text for form inputs.       |
 
+## uiTabs reference
+
+`uiTabs` declares top-level tab contributions for the Control UI sidebar.
+Each entry appears alongside the built-in tabs (Chat, Config, Overview, …) as
+either a new tab inserted into a nav section or a replacement for a built-in.
+
+```json
+{
+  "uiTabs": [
+    {
+      "id": "copilot",
+      "group": "chat",
+      "anchor": { "after": "chat" },
+      "kind": "module",
+      "url": "/v1/clawg-ui/ui/mount.js",
+      "icon": "messageSquare",
+      "labelI18nKey": "clawgUi.tabs.copilot",
+      "translations": {
+        "en": { "clawgUi.tabs.copilot": "Copilot" }
+      }
+    }
+  ]
+}
+```
+
+Each contribution entry can include:
+
+| Field              | Type                                                                          | What it means                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | `string`                                                                      | Stable id unique across all contributions; must not equal a built-in tab id.                                                                          |
+| `replaces`         | `string`                                                                      | When set, replaces the named built-in tab (inheriting its nav slot and URL path). Mutually exclusive with `group`.                                    |
+| `group`            | `"chat" \| "control" \| "agent" \| "settings"`                                | Nav section for additions. Required unless `replaces` is set.                                                                                         |
+| `anchor`           | `{ after: string } \| { before: string } \| { start: true } \| { end: true }` | Precise placement within the section. Takes precedence over `order`.                                                                                  |
+| `order`            | `number`                                                                      | Fallback numeric ordering within the section.                                                                                                         |
+| `kind`             | `"module" \| "iframe"`                                                        | Rendering transport. `module` dynamically imports the URL and calls `mount(container, ctx)`. `iframe` renders the URL in a sandboxed iframe.          |
+| `url`              | `string`                                                                      | Content URL. Same-origin paths like `/v1/my-plugin/ui/mount.js` are recommended; cross-origin URLs require admin allowlisting.                        |
+| `disabled`         | `boolean`                                                                     | Escape hatch — when true the contribution is ignored. Useful for disabling a plugin-declared tab from config without removing the entry.              |
+| `labelI18nKey`     | `string`                                                                      | i18n key resolved against the Control UI i18n store. Falls back to `label` when unresolved.                                                           |
+| `label`            | `string`                                                                      | Plain fallback label. Required for additions without an `labelI18nKey`.                                                                               |
+| `subtitleI18nKey`  | `string`                                                                      | i18n key for the sidebar subtitle.                                                                                                                    |
+| `subtitle`         | `string`                                                                      | Plain fallback subtitle.                                                                                                                              |
+| `translations`     | `Record<locale, Record<key, string>>`                                         | Inline translation bundles merged into the Control UI i18n store at runtime so this contribution's i18n keys resolve without regenerating the bundle. |
+| `icon`             | `string`                                                                      | Icon name from the Control UI icon set. Defaults to `puzzle` for additions and the built-in's icon when replacing.                                    |
+| `moduleExportName` | `string`                                                                      | For `kind: "module"` contributions: the named export to call. Defaults to `mount`.                                                                    |
+| `iframeSandbox`    | `string`                                                                      | For `kind: "iframe"` contributions: override the default sandbox attribute.                                                                           |
+
+Admins can shadow a plugin's contribution (by declaring a tab with the same
+`id` under `gateway.controlUi.tabExtensions`) or disable plugin contributions
+entirely via `{ replaces: "<builtin>", disabled: true }` escape hatches.
+
 ## contracts reference
 
 Use `contracts` only for static capability ownership metadata that OpenClaw can

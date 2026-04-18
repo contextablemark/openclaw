@@ -1,13 +1,19 @@
 /**
  * Aggregation and validation for Control UI tab contributions.
  *
- * In this milestone the only input source is the gateway config
- * (`gateway.controlUi.tabExtensions`). A future milestone adds plugin-manifest
- * declared contributions; when that lands, the same aggregator merges both
- * sources with config entries winning on id collisions.
+ * Two input sources feed the aggregator:
+ *   - Plugin-manifest declared contributions (from `openclaw.plugin.json`'s
+ *     `uiTabs` field, one entry per plugin).
+ *   - Admin-declared contributions from gateway config
+ *     (`gateway.controlUi.tabExtensions`).
+ *
+ * Config wins on id collision (an admin can shadow a plugin's tab by declaring
+ * a tab with the same id). Plugin entries are processed in manifest order,
+ * config entries after them, so later config entries overwrite earlier plugin
+ * entries of the same id with a `shadowed-by-config` warning for visibility.
  *
  * The aggregator is deliberately pure and has no I/O — callers hand it the
- * already-parsed config slice and receive a sanitized, deterministic list.
+ * already-parsed inputs and receive a sanitized, deterministic list.
  */
 
 import {
@@ -16,19 +22,35 @@ import {
   type UiTabContribution,
 } from "../config/types.ui-contributions.js";
 
+export type UiContributionSource = { kind: "config" } | { kind: "plugin"; pluginId: string };
+
+export type AggregatedUiTabContribution = UiTabContribution & {
+  /** Where this contribution came from — surfaced to clients for debugging. */
+  source: UiContributionSource;
+};
+
 export type UiContributionWarning = {
   code:
     | "duplicate-id"
     | "reserved-builtin-id"
     | "missing-group"
+    | "missing-label"
     | "duplicate-replacement"
     | "cross-origin-blocked"
+    | "shadowed-by-config"
     | "disabled";
   contributionId: string;
+  source: UiContributionSource;
   message: string;
 };
 
+export type PluginUiContributionGroup = {
+  pluginId: string;
+  tabs: ReadonlyArray<UiTabContribution>;
+};
+
 export type AggregateUiContributionsInput = {
+  pluginContributions?: ReadonlyArray<PluginUiContributionGroup>;
   configContributions?: ReadonlyArray<UiTabContribution>;
   /**
    * Bare http(s) origins (no path) that cross-origin contribution URLs may use.
@@ -39,82 +61,32 @@ export type AggregateUiContributionsInput = {
 };
 
 export type AggregateUiContributionsResult = {
-  contributions: UiTabContribution[];
+  contributions: AggregatedUiTabContribution[];
   warnings: UiContributionWarning[];
 };
 
 const BUILTIN_ID_SET = new Set<string>(UI_BUILTIN_TAB_IDS);
+const CONFIG_SOURCE: UiContributionSource = { kind: "config" };
 
 export function aggregateUiContributions(
   input: AggregateUiContributionsInput,
 ): AggregateUiContributionsResult {
   const warnings: UiContributionWarning[] = [];
-  const byId = new Map<string, UiTabContribution>();
+  const byId = new Map<string, AggregatedUiTabContribution>();
   const replacedBuiltins = new Map<UiBuiltinTabId, string>();
   const allowedOrigins = normalizeAllowedOrigins(input.allowedCrossOrigins);
 
+  // Process plugin contributions first so that same-id config entries later in
+  // the pipeline can shadow them.
+  for (const group of input.pluginContributions ?? []) {
+    const source: UiContributionSource = { kind: "plugin", pluginId: group.pluginId };
+    for (const raw of group.tabs) {
+      processEntry(raw, source, { byId, replacedBuiltins, allowedOrigins, warnings });
+    }
+  }
+
   for (const raw of input.configContributions ?? []) {
-    const entry = cloneContribution(raw);
-
-    if (entry.disabled) {
-      warnings.push({
-        code: "disabled",
-        contributionId: entry.id,
-        message: `tab extension "${entry.id}" is disabled in config`,
-      });
-      continue;
-    }
-
-    if (BUILTIN_ID_SET.has(entry.id)) {
-      warnings.push({
-        code: "reserved-builtin-id",
-        contributionId: entry.id,
-        message: `tab extension id "${entry.id}" collides with a built-in tab id; use "replaces" to override a built-in instead`,
-      });
-      continue;
-    }
-
-    if (!entry.replaces && !entry.group) {
-      warnings.push({
-        code: "missing-group",
-        contributionId: entry.id,
-        message: `tab extension "${entry.id}" must set "replaces" or "group"`,
-      });
-      continue;
-    }
-
-    if (!isUrlAllowed(entry.url, allowedOrigins)) {
-      warnings.push({
-        code: "cross-origin-blocked",
-        contributionId: entry.id,
-        message: `tab extension "${entry.id}" references a cross-origin url that is not in gateway.controlUi.tabExtensionAllowedOrigins`,
-      });
-      continue;
-    }
-
-    if (byId.has(entry.id)) {
-      warnings.push({
-        code: "duplicate-id",
-        contributionId: entry.id,
-        message: `duplicate tab extension id "${entry.id}"; keeping the first entry`,
-      });
-      continue;
-    }
-
-    if (entry.replaces) {
-      const existingReplacer = replacedBuiltins.get(entry.replaces);
-      if (existingReplacer) {
-        warnings.push({
-          code: "duplicate-replacement",
-          contributionId: entry.id,
-          message: `tab extension "${entry.id}" also replaces built-in "${entry.replaces}" (already replaced by "${existingReplacer}"); keeping the first replacement`,
-        });
-        continue;
-      }
-      replacedBuiltins.set(entry.replaces, entry.id);
-    }
-
-    byId.set(entry.id, entry);
+    processEntry(raw, CONFIG_SOURCE, { byId, replacedBuiltins, allowedOrigins, warnings });
   }
 
   return {
@@ -123,9 +95,124 @@ export function aggregateUiContributions(
   };
 }
 
+type ProcessState = {
+  byId: Map<string, AggregatedUiTabContribution>;
+  replacedBuiltins: Map<UiBuiltinTabId, string>;
+  allowedOrigins: Set<string>;
+  warnings: UiContributionWarning[];
+};
+
+function processEntry(
+  raw: UiTabContribution,
+  source: UiContributionSource,
+  state: ProcessState,
+): void {
+  const { byId, replacedBuiltins, allowedOrigins, warnings } = state;
+  const entry = { ...cloneContribution(raw), source };
+
+  if (entry.disabled) {
+    warnings.push({
+      code: "disabled",
+      contributionId: entry.id,
+      source,
+      message: `tab extension "${entry.id}" is disabled (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  if (BUILTIN_ID_SET.has(entry.id)) {
+    warnings.push({
+      code: "reserved-builtin-id",
+      contributionId: entry.id,
+      source,
+      message: `tab extension id "${entry.id}" collides with a built-in tab id; use "replaces" to override a built-in instead (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  if (!entry.replaces && !entry.group) {
+    warnings.push({
+      code: "missing-group",
+      contributionId: entry.id,
+      source,
+      message: `tab extension "${entry.id}" must set "replaces" or "group" (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  if (!entry.replaces && !entry.labelI18nKey && !entry.label) {
+    warnings.push({
+      code: "missing-label",
+      contributionId: entry.id,
+      source,
+      message: `tab extension "${entry.id}" must set "labelI18nKey" or "label" (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  if (!isUrlAllowed(entry.url, allowedOrigins)) {
+    warnings.push({
+      code: "cross-origin-blocked",
+      contributionId: entry.id,
+      source,
+      message: `tab extension "${entry.id}" references a cross-origin url that is not in gateway.controlUi.tabExtensionAllowedOrigins (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  const existing = byId.get(entry.id);
+  if (existing) {
+    if (existing.source.kind === "plugin" && source.kind === "config") {
+      // Config shadows plugin entry — surface as a warning but keep the config entry.
+      warnings.push({
+        code: "shadowed-by-config",
+        contributionId: entry.id,
+        source,
+        message: `config "${entry.id}" shadows plugin contribution from "${existing.source.pluginId}"`,
+      });
+      removeReplacementBinding(existing, replacedBuiltins);
+    } else {
+      warnings.push({
+        code: "duplicate-id",
+        contributionId: entry.id,
+        source,
+        message: `duplicate tab extension id "${entry.id}" (${formatSource(source)}); keeping the first entry`,
+      });
+      return;
+    }
+  }
+
+  if (entry.replaces) {
+    const existingReplacer = replacedBuiltins.get(entry.replaces);
+    if (existingReplacer && existingReplacer !== entry.id) {
+      warnings.push({
+        code: "duplicate-replacement",
+        contributionId: entry.id,
+        source,
+        message: `tab extension "${entry.id}" also replaces built-in "${entry.replaces}" (already replaced by "${existingReplacer}"); keeping the first replacement`,
+      });
+      return;
+    }
+    replacedBuiltins.set(entry.replaces, entry.id);
+  }
+
+  byId.set(entry.id, entry);
+}
+
+function removeReplacementBinding(
+  entry: AggregatedUiTabContribution,
+  replacedBuiltins: Map<UiBuiltinTabId, string>,
+): void {
+  if (entry.replaces && replacedBuiltins.get(entry.replaces) === entry.id) {
+    replacedBuiltins.delete(entry.replaces);
+  }
+}
+
+function formatSource(source: UiContributionSource): string {
+  return source.kind === "config" ? "source: config" : `source: plugin ${source.pluginId}`;
+}
+
 function cloneContribution(entry: UiTabContribution): UiTabContribution {
-  // Shallow clone; nested objects (anchor, translations) are small and are
-  // already JSON-shaped after zod validation.
   return {
     ...entry,
     anchor: entry.anchor ? { ...entry.anchor } : undefined,

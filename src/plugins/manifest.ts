@@ -3,6 +3,7 @@ import path from "node:path";
 import JSON5 from "json5";
 import type { ChannelConfigRuntimeSchema } from "../channels/plugins/types.config.js";
 import { MANIFEST_KEY } from "../compat/legacy-names.js";
+import type { UiTabContribution } from "../config/types.ui-contributions.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { normalizeOptionalString } from "../shared/string-coerce.js";
 import { normalizeTrimmedStringList } from "../shared/string-normalization.js";
@@ -190,6 +191,12 @@ export type PluginManifest = {
   description?: string;
   version?: string;
   uiHints?: Record<string, PluginConfigUiHint>;
+  /**
+   * Contributed top-level tabs for the Control UI sidebar. The gateway
+   * aggregates these with admin-declared `gateway.controlUi.tabExtensions`
+   * and emits the validated list to clients on hello.
+   */
+  uiTabs?: UiTabContribution[];
   /**
    * Static capability ownership snapshot used for manifest-driven discovery,
    * compat wiring, and contract coverage without importing plugin runtime.
@@ -719,6 +726,8 @@ export function loadPluginManifest(
     uiHints = raw.uiHints as Record<string, PluginConfigUiHint>;
   }
 
+  const uiTabs = normalizeUiTabs(raw.uiTabs);
+
   return {
     ok: true,
     manifest: {
@@ -748,12 +757,41 @@ export function loadPluginManifest(
       description,
       version,
       uiHints,
+      uiTabs,
       contracts,
       configContracts,
       channelConfigs,
     },
     manifestPath,
   };
+}
+
+function normalizeUiTabs(raw: unknown): UiTabContribution[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const normalized: UiTabContribution[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const id = normalizeOptionalString(entry.id);
+    const kind = normalizeOptionalString(entry.kind);
+    const url = normalizeOptionalString(entry.url);
+    if (!id || !url) {
+      continue;
+    }
+    if (kind !== "module" && kind !== "iframe") {
+      continue;
+    }
+    // Keep the raw entry shape — the gateway aggregator applies strict
+    // contract validation (builtin collisions, group/anchor presence, url
+    // scheme, origin allowlist) via zod. Manifest parsing stays forgiving so
+    // a single malformed contribution doesn't take the plugin offline; bad
+    // entries just drop during aggregation with a logged warning.
+    normalized.push({ ...entry, id, kind, url } as UiTabContribution);
+  }
+  return normalized.length > 0 ? normalized : undefined;
 }
 
 // package.json "openclaw" metadata (used for setup/catalog)
