@@ -17,6 +17,11 @@ class I18nManager {
   private locale: Locale = DEFAULT_LOCALE;
   private translations: Partial<Record<Locale, TranslationMap>> = { [DEFAULT_LOCALE]: en };
   private subscribers: Set<Subscriber> = new Set();
+  // Runtime-added translation bundles (for example extension tab labels
+  // contributed via `hello.uiTabs[].translations`). Stored as flat dotted-key
+  // maps and consulted before the static tree so contribution-specific keys
+  // resolve without regenerating the locale bundle.
+  private dynamicTranslations: Partial<Record<Locale, Map<string, string>>> = {};
 
   constructor() {
     this.loadLocale();
@@ -99,6 +104,39 @@ class I18nManager {
     this.translations[locale] = map;
   }
 
+  /**
+   * Merge additional flat dotted-key translations into the runtime store for
+   * the given locale. Later calls overwrite earlier keys; callers that want
+   * to drop contributions can pass `replace: true` to clear prior dynamic
+   * entries for that locale before adding.
+   */
+  public mergeDynamicTranslations(
+    locale: Locale,
+    entries: Readonly<Record<string, string>>,
+    opts?: { replace?: boolean },
+  ) {
+    const bucket = opts?.replace
+      ? new Map<string, string>()
+      : (this.dynamicTranslations[locale] ?? new Map<string, string>());
+    for (const [key, value] of Object.entries(entries)) {
+      if (typeof key === "string" && typeof value === "string" && key.length > 0) {
+        bucket.set(key, value);
+      }
+    }
+    this.dynamicTranslations[locale] = bucket;
+    this.notify();
+  }
+
+  /**
+   * Drop all dynamic translations across every locale. Called when the UI
+   * reconnects and receives a fresh contribution list so stale entries from
+   * the previous connection don't leak.
+   */
+  public clearDynamicTranslations() {
+    this.dynamicTranslations = {};
+    this.notify();
+  }
+
   public subscribe(sub: Subscriber) {
     this.subscribers.add(sub);
     return () => this.subscribers.delete(sub);
@@ -109,6 +147,33 @@ class I18nManager {
   }
 
   public t(key: string, params?: Record<string, string>): string {
+    const resolved = this.resolveKey(key);
+    if (typeof resolved !== "string") {
+      return key;
+    }
+    if (params) {
+      return resolved.replace(/\{(\w+)\}/g, (_, k) => params[k] || `{${k}}`);
+    }
+    return resolved;
+  }
+
+  private resolveKey(key: string): string | undefined {
+    // Dynamic translations take precedence — they are keyed by full dotted
+    // path so an extension's `labelI18nKey: "clawgUi.tabs.copilot"` lands here
+    // without having to be grafted into the static nested tree.
+    const currentDynamic = this.dynamicTranslations[this.locale];
+    const currentHit = currentDynamic?.get(key);
+    if (typeof currentHit === "string") {
+      return currentHit;
+    }
+    if (this.locale !== DEFAULT_LOCALE) {
+      const defaultDynamic = this.dynamicTranslations[DEFAULT_LOCALE];
+      const defaultHit = defaultDynamic?.get(key);
+      if (typeof defaultHit === "string") {
+        return defaultHit;
+      }
+    }
+
     const keys = key.split(".");
     let value: unknown = this.translations[this.locale] || this.translations[DEFAULT_LOCALE];
 
@@ -121,7 +186,6 @@ class I18nManager {
       }
     }
 
-    // Fallback to English.
     if (value === undefined && this.locale !== DEFAULT_LOCALE) {
       value = this.translations[DEFAULT_LOCALE];
       for (const k of keys) {
@@ -134,15 +198,7 @@ class I18nManager {
       }
     }
 
-    if (typeof value !== "string") {
-      return key;
-    }
-
-    if (params) {
-      return value.replace(/\{(\w+)\}/g, (_, k) => params[k] || `{${k}}`);
-    }
-
-    return value;
+    return typeof value === "string" ? value : undefined;
   }
 }
 
