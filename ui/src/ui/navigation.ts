@@ -2,7 +2,16 @@ import { t } from "../i18n/index.ts";
 import type { IconName } from "./icons.js";
 import { normalizeLowercaseStringOrEmpty } from "./string-coerce.ts";
 
-export const TAB_GROUPS = [
+// ---------------------------------------------------------------------------
+// Built-in tabs
+// ---------------------------------------------------------------------------
+
+/**
+ * Canonical ordered list of built-in Control UI tabs, grouped by sidebar nav
+ * section. Extension contributions splice into these groups at runtime via
+ * `setExtensionTabs` but the built-in list never changes after module load.
+ */
+export const TAB_GROUPS_BUILTIN = [
   { label: "chat", tabs: ["chat"] },
   {
     label: "control",
@@ -24,7 +33,7 @@ export const TAB_GROUPS = [
   },
 ] as const;
 
-export type Tab =
+export type BuiltinTab =
   | "agents"
   | "overview"
   | "channels"
@@ -45,7 +54,14 @@ export type Tab =
   | "logs"
   | "dreams";
 
-const TAB_PATHS: Record<Tab, string> = {
+/**
+ * Runtime Tab type. Built-in ids are literal string unions; contributed tab
+ * ids widen to `string`. Callers that switch on built-in cases stay exhaustive
+ * over the literal subset; the default branch handles extension tabs.
+ */
+export type Tab = BuiltinTab | (string & {});
+
+const BUILTIN_TAB_PATHS: Record<BuiltinTab, string> = {
   agents: "/agents",
   overview: "/overview",
   channels: "/channels",
@@ -67,14 +83,258 @@ const TAB_PATHS: Record<Tab, string> = {
   dreams: "/dreaming",
 };
 
-const PATH_ALIASES: Record<string, Tab> = {
+const PATH_ALIASES: Record<string, BuiltinTab> = {
   "/dreams": "dreams",
 };
 
-const PATH_TO_TAB = new Map<string, Tab>([
-  ...Object.entries(TAB_PATHS).map(([tab, path]) => [path, tab as Tab] as const),
-  ...Object.entries(PATH_ALIASES),
-]);
+const BUILTIN_TAB_ID_SET = new Set<string>(Object.keys(BUILTIN_TAB_PATHS));
+
+function isBuiltinTabId(value: string): value is BuiltinTab {
+  return BUILTIN_TAB_ID_SET.has(value);
+}
+
+// Backward-compatible alias for existing call sites that spell the path-map
+// and group-list with the old names.
+export const TAB_PATHS = BUILTIN_TAB_PATHS;
+
+// ---------------------------------------------------------------------------
+// Extension tab registry (populated from the gateway hello.uiTabs payload)
+// ---------------------------------------------------------------------------
+
+export type NavSection = "chat" | "control" | "agent" | "settings";
+
+export type ExtensionTabAnchor =
+  | { after: string }
+  | { before: string }
+  | { start: true }
+  | { end: true };
+
+export type ExtensionTabSource = { kind: "config" } | { kind: "plugin"; pluginId: string };
+
+export type ExtensionTabKind = "module" | "iframe";
+
+/**
+ * Shape of a contribution as seen by the UI after it is received on the
+ * `hello-ok` frame. Mirrors `AggregatedUiTabContribution` from the gateway
+ * side but is re-declared here so `ui/` stays independent of `src/`.
+ */
+export type ExtensionTabContribution = {
+  id: string;
+  replaces?: BuiltinTab;
+  group?: NavSection;
+  anchor?: ExtensionTabAnchor;
+  order?: number;
+  kind: ExtensionTabKind;
+  url: string;
+  disabled?: boolean;
+  labelI18nKey?: string;
+  label?: string;
+  subtitleI18nKey?: string;
+  subtitle?: string;
+  translations?: Record<string, Record<string, string>>;
+  icon?: IconName;
+  moduleExportName?: string;
+  iframeSandbox?: string;
+  source: ExtensionTabSource;
+};
+
+type ExtensionTabRegistry = {
+  additions: ExtensionTabContribution[];
+  replacements: Map<BuiltinTab, ExtensionTabContribution>;
+  byId: Map<string, ExtensionTabContribution>;
+};
+
+const EMPTY_REGISTRY: ExtensionTabRegistry = {
+  additions: [],
+  replacements: new Map(),
+  byId: new Map(),
+};
+
+let registry: ExtensionTabRegistry = EMPTY_REGISTRY;
+
+export function setExtensionTabs(contributions: ReadonlyArray<ExtensionTabContribution>): void {
+  if (contributions.length === 0) {
+    registry = EMPTY_REGISTRY;
+    return;
+  }
+  const additions: ExtensionTabContribution[] = [];
+  const replacements = new Map<BuiltinTab, ExtensionTabContribution>();
+  const byId = new Map<string, ExtensionTabContribution>();
+  for (const raw of contributions) {
+    // Defense in depth: the gateway already validated, but if an older gateway
+    // forwards an entry we don't recognize, skip rather than corrupt the nav.
+    if (!raw || typeof raw.id !== "string") {
+      continue;
+    }
+    if (isBuiltinTabId(raw.id)) {
+      continue;
+    }
+    if (raw.disabled) {
+      continue;
+    }
+    byId.set(raw.id, raw);
+    if (raw.replaces && isBuiltinTabId(raw.replaces)) {
+      replacements.set(raw.replaces, raw);
+    } else if (raw.group) {
+      additions.push(raw);
+    }
+  }
+  registry = { additions, replacements, byId };
+}
+
+export function getExtensionTabs(): ReadonlyArray<ExtensionTabContribution> {
+  return registry.additions.concat(Array.from(registry.replacements.values()));
+}
+
+export function getExtensionTabById(id: string): ExtensionTabContribution | undefined {
+  return registry.byId.get(id);
+}
+
+export function getReplacementFor(tab: BuiltinTab): ExtensionTabContribution | undefined {
+  return registry.replacements.get(tab);
+}
+
+export function isExtensionTab(tab: Tab): boolean {
+  return typeof tab === "string" && !isBuiltinTabId(tab) && registry.byId.has(tab);
+}
+
+// ---------------------------------------------------------------------------
+// Group composition (built-ins + contributions, deterministic placement)
+// ---------------------------------------------------------------------------
+
+export type TabGroup = { label: NavSection; tabs: readonly string[] };
+
+/**
+ * Materialize the sidebar nav groups with extension tabs spliced in. Called
+ * on every render; cheap because the registry is already indexed.
+ *
+ * Rules:
+ *   - Replacements hide the built-in they claim — the built-in id is dropped
+ *     from its section and the replacement's own id takes its place.
+ *   - Additions honor `anchor` first (after/before/start/end), then `order`,
+ *     then fall back to append-to-section.
+ */
+export function getTabGroups(): readonly TabGroup[] {
+  if (registry.additions.length === 0 && registry.replacements.size === 0) {
+    return TAB_GROUPS_BUILTIN;
+  }
+  const groups: { label: NavSection; tabs: string[] }[] = TAB_GROUPS_BUILTIN.map((group) => ({
+    label: group.label,
+    tabs: group.tabs.map((id) => {
+      const replacement = registry.replacements.get(id as BuiltinTab);
+      return replacement ? replacement.id : id;
+    }),
+  }));
+  const byGroup = new Map<NavSection, { label: NavSection; tabs: string[] }>();
+  for (const group of groups) {
+    byGroup.set(group.label, group);
+  }
+
+  const additionsWithAnchor: ExtensionTabContribution[] = [];
+  const additionsPlain: ExtensionTabContribution[] = [];
+  for (const entry of registry.additions) {
+    if (entry.anchor) {
+      additionsWithAnchor.push(entry);
+    } else {
+      additionsPlain.push(entry);
+    }
+  }
+
+  for (const entry of additionsWithAnchor) {
+    if (!entry.group) {
+      continue;
+    }
+    const group = byGroup.get(entry.group);
+    if (!group) {
+      continue;
+    }
+    const anchor = entry.anchor!;
+    if ("start" in anchor) {
+      group.tabs.unshift(entry.id);
+      continue;
+    }
+    if ("end" in anchor) {
+      group.tabs.push(entry.id);
+      continue;
+    }
+    const target = "after" in anchor ? anchor.after : anchor.before;
+    const idx = group.tabs.indexOf(target);
+    if (idx < 0) {
+      // Target not found (could be another extension that wasn't registered
+      // or a built-in outside this group). Append as a safe default.
+      group.tabs.push(entry.id);
+      continue;
+    }
+    const insertAt = "after" in anchor ? idx + 1 : idx;
+    group.tabs.splice(insertAt, 0, entry.id);
+  }
+
+  // Plain additions: sort by order (stable, numeric ascending, undefined last)
+  // then append to their section. Stable sort preserves registration order for
+  // entries with equal `order`.
+  const plainSorted = [...additionsPlain].toSorted((a, b) => {
+    const oa = a.order ?? Number.POSITIVE_INFINITY;
+    const ob = b.order ?? Number.POSITIVE_INFINITY;
+    return oa - ob;
+  });
+  for (const entry of plainSorted) {
+    if (!entry.group) {
+      continue;
+    }
+    const group = byGroup.get(entry.group);
+    if (!group) {
+      continue;
+    }
+    group.tabs.push(entry.id);
+  }
+
+  return groups;
+}
+
+/**
+ * Backward-compatible alias. Old call sites that read `TAB_GROUPS` directly
+ * should prefer `getTabGroups()`; this alias updates lazily by returning a
+ * Proxy-like accessor each read.
+ */
+export const TAB_GROUPS = new Proxy([] as unknown as readonly TabGroup[], {
+  get(_target, prop) {
+    const groups = getTabGroups();
+    const value = Reflect.get(groups, prop, groups);
+    return typeof value === "function" ? value.bind(groups) : value;
+  },
+  has(_target, prop) {
+    return prop in getTabGroups();
+  },
+  ownKeys(_target) {
+    return Reflect.ownKeys(getTabGroups());
+  },
+  getOwnPropertyDescriptor(_target, prop) {
+    return Reflect.getOwnPropertyDescriptor(getTabGroups(), prop);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Path helpers (built-ins keep their original paths, extensions use /x/<id>)
+// ---------------------------------------------------------------------------
+
+function extensionTabPath(id: string): string {
+  return `/x/${id}`;
+}
+
+function getRegisteredPath(tab: string): string | undefined {
+  if (isBuiltinTabId(tab)) {
+    return BUILTIN_TAB_PATHS[tab];
+  }
+  if (registry.byId.has(tab)) {
+    // Replacement tabs reuse the built-in path they're replacing.
+    const entry = registry.byId.get(tab)!;
+    if (entry.replaces) {
+      return BUILTIN_TAB_PATHS[entry.replaces];
+    }
+    return extensionTabPath(tab);
+  }
+  return undefined;
+}
 
 export function normalizeBasePath(basePath: string): string {
   if (!basePath) {
@@ -109,7 +369,7 @@ export function normalizePath(path: string): string {
 
 export function pathForTab(tab: Tab, basePath = ""): string {
   const base = normalizeBasePath(basePath);
-  const path = TAB_PATHS[tab];
+  const path = getRegisteredPath(tab) ?? extensionTabPath(tab);
   return base ? `${base}${path}` : path;
 }
 
@@ -128,9 +388,34 @@ export function tabFromPath(pathname: string, basePath = ""): Tab | null {
     normalized = "/";
   }
   if (normalized === "/") {
-    return "chat";
+    // If "chat" has been replaced by an extension, root still routes there.
+    const chatReplacement = registry.replacements.get("chat");
+    return chatReplacement ? chatReplacement.id : "chat";
   }
-  return PATH_TO_TAB.get(normalized) ?? null;
+  // Built-in path match (or alias) — may be shadowed by a replacement.
+  const aliasMatch = PATH_ALIASES[normalized];
+  const builtinHit = aliasMatch ?? findBuiltinByPath(normalized);
+  if (builtinHit) {
+    const replacement = registry.replacements.get(builtinHit);
+    return replacement ? replacement.id : builtinHit;
+  }
+  // Extension tab path (/x/<id>)
+  if (normalized.startsWith("/x/")) {
+    const extId = normalized.slice(3);
+    if (extId && registry.byId.has(extId)) {
+      return extId;
+    }
+  }
+  return null;
+}
+
+function findBuiltinByPath(path: string): BuiltinTab | undefined {
+  for (const [tab, builtinPath] of Object.entries(BUILTIN_TAB_PATHS)) {
+    if (builtinPath === path) {
+      return tab as BuiltinTab;
+    }
+  }
+  return undefined;
 }
 
 export function inferBasePathFromPathname(pathname: string): string {
@@ -145,17 +430,54 @@ export function inferBasePathFromPathname(pathname: string): string {
   if (segments.length === 0) {
     return "";
   }
+  const knownPaths = new Set<string>([
+    ...Object.values(BUILTIN_TAB_PATHS),
+    ...Object.keys(PATH_ALIASES),
+  ]);
   for (let i = 0; i < segments.length; i++) {
     const candidate = normalizeLowercaseStringOrEmpty(`/${segments.slice(i).join("/")}`);
-    if (PATH_TO_TAB.has(candidate)) {
+    if (knownPaths.has(candidate)) {
       const prefix = segments.slice(0, i);
       return prefix.length ? `/${prefix.join("/")}` : "";
+    }
+    // Extension paths like /x/<id>
+    if (candidate.startsWith("/x/")) {
+      const extId = candidate.slice(3);
+      if (extId && registry.byId.has(extId)) {
+        const prefix = segments.slice(0, i);
+        return prefix.length ? `/${prefix.join("/")}` : "";
+      }
     }
   }
   return `/${segments.join("/")}`;
 }
 
+// ---------------------------------------------------------------------------
+// Presentation helpers (icon / title / subtitle)
+// ---------------------------------------------------------------------------
+
+const DEFAULT_EXTENSION_ICON: IconName = "puzzle";
+
 export function iconForTab(tab: Tab): IconName {
+  if (typeof tab === "string" && !isBuiltinTabId(tab)) {
+    const entry = registry.byId.get(tab);
+    if (!entry) {
+      // Unknown id that isn't a registered extension — preserve pre-extension
+      // fallback of "folder" for any stray/unexpected values.
+      return iconForBuiltinTab(tab as BuiltinTab);
+    }
+    if (entry.icon) {
+      return entry.icon;
+    }
+    if (entry.replaces) {
+      return iconForBuiltinTab(entry.replaces);
+    }
+    return DEFAULT_EXTENSION_ICON;
+  }
+  return iconForBuiltinTab(tab);
+}
+
+function iconForBuiltinTab(tab: BuiltinTab): IconName {
   switch (tab) {
     case "agents":
       return "folder";
@@ -200,10 +522,48 @@ export function iconForTab(tab: Tab): IconName {
   }
 }
 
-export function titleForTab(tab: Tab) {
+export function titleForTab(tab: Tab): string {
+  if (typeof tab === "string" && !isBuiltinTabId(tab)) {
+    const entry = registry.byId.get(tab);
+    if (entry) {
+      if (entry.labelI18nKey) {
+        const translated = t(entry.labelI18nKey);
+        // `t()` returns the key itself when unresolved — fall back to the plain
+        // label in that case so the UI never shows raw i18n keys.
+        if (translated !== entry.labelI18nKey) {
+          return translated;
+        }
+      }
+      if (entry.label) {
+        return entry.label;
+      }
+      if (entry.replaces) {
+        return t(`tabs.${entry.replaces}`);
+      }
+      return entry.id;
+    }
+  }
   return t(`tabs.${tab}`);
 }
 
-export function subtitleForTab(tab: Tab) {
+export function subtitleForTab(tab: Tab): string {
+  if (typeof tab === "string" && !isBuiltinTabId(tab)) {
+    const entry = registry.byId.get(tab);
+    if (entry) {
+      if (entry.subtitleI18nKey) {
+        const translated = t(entry.subtitleI18nKey);
+        if (translated !== entry.subtitleI18nKey) {
+          return translated;
+        }
+      }
+      if (entry.subtitle) {
+        return entry.subtitle;
+      }
+      if (entry.replaces) {
+        return t(`subtitles.${entry.replaces}`);
+      }
+      return "";
+    }
+  }
   return t(`subtitles.${tab}`);
 }
