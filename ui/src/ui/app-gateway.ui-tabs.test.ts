@@ -3,9 +3,14 @@ import { i18n } from "../i18n/index.ts";
 import { createStorageMock } from "../test-helpers/storage.ts";
 import { applyExtensionTabsFromHello } from "./app-gateway.ts";
 import type { GatewayHelloOk } from "./gateway.ts";
-import { getExtensionTabById, setExtensionTabs } from "./navigation.ts";
+import {
+  getExtensionTabById,
+  getSlotContribution,
+  setExtensionSlots,
+  setExtensionTabs,
+} from "./navigation.ts";
 
-function makeHello(uiTabs?: unknown): GatewayHelloOk {
+function makeHello(uiTabs?: unknown, uiSlots?: unknown): GatewayHelloOk {
   return {
     type: "hello-ok",
     protocol: 1,
@@ -14,6 +19,7 @@ function makeHello(uiTabs?: unknown): GatewayHelloOk {
     snapshot: {} as GatewayHelloOk["snapshot"],
     policy: { maxPayload: 1, maxBufferedBytes: 1, tickIntervalMs: 1 },
     ...(uiTabs !== undefined ? { uiTabs } : {}),
+    ...(uiSlots !== undefined ? { uiSlots } : {}),
   } as GatewayHelloOk;
 }
 
@@ -28,6 +34,7 @@ describe("applyExtensionTabsFromHello", () => {
 
   afterEach(() => {
     setExtensionTabs([]);
+    setExtensionSlots([]);
     i18n.clearDynamicTranslations();
     vi.unstubAllGlobals();
   });
@@ -94,5 +101,58 @@ describe("applyExtensionTabsFromHello", () => {
   it("tolerates a non-array uiTabs field without throwing", () => {
     expect(() => applyExtensionTabsFromHello(makeHello("not-an-array"))).not.toThrow();
     expect(getExtensionTabById("copilot")).toBeUndefined();
+  });
+
+  it("installs slot contributions from hello.uiSlots into the slot registry", () => {
+    applyExtensionTabsFromHello(
+      makeHello(undefined, [
+        {
+          id: "copilot-surface",
+          slot: "chat.surface",
+          kind: "module",
+          url: "/v1/clawg-ui/ui/mount.js",
+          source: { kind: "plugin", pluginId: "clawg-ui" },
+        },
+      ]),
+    );
+    expect(getSlotContribution("chat.surface")?.id).toBe("copilot-surface");
+  });
+
+  it("clears stale slot registrations on reconnect", () => {
+    applyExtensionTabsFromHello(
+      makeHello(undefined, [
+        {
+          id: "copilot-surface",
+          slot: "chat.surface",
+          kind: "module",
+          url: "/x",
+          source: { kind: "plugin", pluginId: "clawg-ui" },
+        },
+      ]),
+    );
+    expect(getSlotContribution("chat.surface")).toBeDefined();
+    applyExtensionTabsFromHello(makeHello(undefined, []));
+    expect(getSlotContribution("chat.surface")).toBeUndefined();
+  });
+
+  it("merges slot contribution translations into the i18n store", () => {
+    applyExtensionTabsFromHello(
+      makeHello(undefined, [
+        {
+          id: "copilot-surface",
+          slot: "chat.surface",
+          kind: "module",
+          url: "/x",
+          translations: { en: { "clawgUi.copilot.title": "Copilot" } },
+          source: { kind: "plugin", pluginId: "clawg-ui" },
+        },
+      ]),
+    );
+    expect(i18n.t("clawgUi.copilot.title")).toBe("Copilot");
+  });
+
+  it("tolerates a non-array uiSlots field without throwing", () => {
+    expect(() => applyExtensionTabsFromHello(makeHello(undefined, "not-an-array"))).not.toThrow();
+    expect(getSlotContribution("chat.surface")).toBeUndefined();
   });
 });

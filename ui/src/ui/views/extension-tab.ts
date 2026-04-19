@@ -1,7 +1,15 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { i18n } from "../../i18n/index.ts";
-import type { ExtensionTabContribution } from "../navigation.ts";
+import type { ExtensionSlotContribution, ExtensionTabContribution } from "../navigation.ts";
+
+/**
+ * Minimum shape the extension-tab renderer needs from a contribution — the
+ * intersection of `ExtensionTabContribution` and `ExtensionSlotContribution`.
+ * Exposed separately so the slot path can reuse the same mount machinery
+ * without artificially narrowing the slot type to look like a tab.
+ */
+export type ExtensionMountableContribution = ExtensionTabContribution | ExtensionSlotContribution;
 
 /**
  * Container + ctx passed to a `kind: "module"` extension's `mount` entry.
@@ -27,7 +35,7 @@ export type ExtensionMountFn = (
 export type ExtensionModuleNamespace = Record<string, unknown>;
 
 export type ExtensionTabProps = {
-  contribution: ExtensionTabContribution;
+  contribution: ExtensionMountableContribution;
   ctx: ExtensionTabContext;
   /**
    * Hook used by tests to inject a stub module loader. Production code lets
@@ -61,7 +69,7 @@ function renderIframeTab(props: ExtensionTabProps): TemplateResult {
       data-extension-tab-id=${contribution.id}
       src=${contribution.url}
       sandbox=${sandbox}
-      title=${contribution.label ?? contribution.id}
+      title=${("label" in contribution && contribution.label) || contribution.id}
       ${ref((el) => attachIframePostMessageBridge(el, props))}
     ></iframe>
   `;

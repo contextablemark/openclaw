@@ -49,7 +49,13 @@ import {
   type GatewayHelloOk,
 } from "./gateway.ts";
 import { GatewayBrowserClient } from "./gateway.ts";
-import { setExtensionTabs, type ExtensionTabContribution, type Tab } from "./navigation.ts";
+import {
+  setExtensionSlots,
+  setExtensionTabs,
+  type ExtensionSlotContribution,
+  type ExtensionTabContribution,
+  type Tab,
+} from "./navigation.ts";
 import type { UiSettings } from "./storage.ts";
 import type {
   AgentsListResult,
@@ -595,12 +601,27 @@ function handleGatewayEventUnsafe(host: GatewayHost, evt: GatewayEventFrame) {
  * previous gateway don't leak across reconnects.
  */
 export function applyExtensionTabsFromHello(hello: GatewayHelloOk): void {
-  const raw = (hello as { uiTabs?: unknown }).uiTabs;
-  const contributions = Array.isArray(raw) ? (raw as ExtensionTabContribution[]) : [];
+  const tabs = readContributionArray<ExtensionTabContribution>(hello, "uiTabs");
+  const slots = readContributionArray<ExtensionSlotContribution>(hello, "uiSlots");
   // Drop any previously merged dynamic translations before installing the new
-  // bundle so stale keys from the prior connection don't linger.
+  // bundle so stale keys from the prior connection don't linger. The single
+  // clear covers translations from both tabs and slots.
   i18n.clearDynamicTranslations();
-  for (const entry of contributions) {
+  mergeContributionTranslations(tabs);
+  mergeContributionTranslations(slots);
+  setExtensionTabs(tabs);
+  setExtensionSlots(slots);
+}
+
+function readContributionArray<T>(hello: GatewayHelloOk, field: "uiTabs" | "uiSlots"): T[] {
+  const raw = (hello as unknown as Record<string, unknown>)[field];
+  return Array.isArray(raw) ? (raw as T[]) : [];
+}
+
+function mergeContributionTranslations(
+  entries: ReadonlyArray<{ translations?: Record<string, Record<string, string>> }>,
+): void {
+  for (const entry of entries) {
     if (!entry?.translations) {
       continue;
     }
@@ -611,7 +632,6 @@ export function applyExtensionTabsFromHello(hello: GatewayHelloOk): void {
       i18n.mergeDynamicTranslations(locale as Locale, dict);
     }
   }
-  setExtensionTabs(contributions);
 }
 
 export function applySnapshot(host: GatewayHost, hello: GatewayHelloOk) {

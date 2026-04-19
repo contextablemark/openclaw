@@ -186,6 +186,72 @@ export function getExtensionTabs(): ReadonlyArray<ExtensionTabContribution> {
   return registry.additions.concat(Array.from(registry.replacements.values()));
 }
 
+// ---------------------------------------------------------------------------
+// Extension slot registry (populated from hello.uiSlots)
+// ---------------------------------------------------------------------------
+
+/**
+ * v1 ships exactly one slot id. See `UI_SLOT_IDS` on the gateway side. Keeping
+ * the UI list in sync is checked by a contract test in `navigation.registry`.
+ */
+export type UiSlot = "chat.surface";
+
+export type ExtensionSlotContribution = {
+  id: string;
+  slot: UiSlot;
+  kind: ExtensionTabKind;
+  url: string;
+  disabled?: boolean;
+  translations?: Record<string, Record<string, string>>;
+  moduleExportName?: string;
+  iframeSandbox?: string;
+  source: ExtensionTabSource;
+};
+
+type ExtensionSlotRegistry = {
+  bySlot: Map<UiSlot, ExtensionSlotContribution>;
+  byId: Map<string, ExtensionSlotContribution>;
+};
+
+const EMPTY_SLOT_REGISTRY: ExtensionSlotRegistry = {
+  bySlot: new Map(),
+  byId: new Map(),
+};
+
+let slotRegistry: ExtensionSlotRegistry = EMPTY_SLOT_REGISTRY;
+
+export function setExtensionSlots(contributions: ReadonlyArray<ExtensionSlotContribution>): void {
+  if (contributions.length === 0) {
+    slotRegistry = EMPTY_SLOT_REGISTRY;
+    return;
+  }
+  const bySlot = new Map<UiSlot, ExtensionSlotContribution>();
+  const byId = new Map<string, ExtensionSlotContribution>();
+  for (const raw of contributions) {
+    if (!raw || typeof raw.id !== "string" || typeof raw.slot !== "string") {
+      continue;
+    }
+    if (raw.disabled) {
+      continue;
+    }
+    // Gateway already enforces one contribution per slot; defense in depth.
+    if (bySlot.has(raw.slot)) {
+      continue;
+    }
+    bySlot.set(raw.slot, raw);
+    byId.set(raw.id, raw);
+  }
+  slotRegistry = { bySlot, byId };
+}
+
+export function getSlotContribution(slot: UiSlot): ExtensionSlotContribution | undefined {
+  return slotRegistry.bySlot.get(slot);
+}
+
+export function getExtensionSlots(): ReadonlyArray<ExtensionSlotContribution> {
+  return Array.from(slotRegistry.bySlot.values());
+}
+
 export function getExtensionTabById(id: string): ExtensionTabContribution | undefined {
   return registry.byId.get(id);
 }

@@ -123,6 +123,7 @@ import { icons } from "./icons.ts";
 import {
   getExtensionTabById,
   getReplacementFor,
+  getSlotContribution,
   isExtensionTab,
   normalizeBasePath,
   subtitleForTab,
@@ -687,6 +688,7 @@ export function renderApp(state: AppViewState) {
   const assistantAvatarUrl = resolveAssistantAvatarUrl(state);
   const chatAvatarUrl = state.chatAvatarUrl ?? assistantAvatarUrl ?? null;
   const chatReplacement = getReplacementFor("chat");
+  const chatSurfaceSlot = chatReplacement ? undefined : getSlotContribution("chat.surface");
   const extensionTabResolvedTheme: "light" | "dark" = state.themeResolved.includes("light")
     ? "light"
     : "dark";
@@ -2327,6 +2329,9 @@ export function renderApp(state: AppViewState) {
               allowExternalEmbedUrls: state.allowExternalEmbedUrls,
               assistantAttachmentAuthToken: resolveAssistantAttachmentAuthToken(state),
               basePath: state.basePath ?? "",
+              surfaceOverride: chatSurfaceSlot
+                ? renderExtensionTab({ contribution: chatSurfaceSlot, ctx: extensionTabCtx })
+                : undefined,
             })
           : nothing}
         ${renderConfigTabForActiveTab()}

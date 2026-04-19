@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  type ExtensionSlotContribution,
   type ExtensionTabContribution,
+  getExtensionSlots,
   getExtensionTabById,
   getReplacementFor,
+  getSlotContribution,
   getTabGroups,
   iconForTab,
   inferBasePathFromPathname,
   isExtensionTab,
   pathForTab,
+  setExtensionSlots,
   setExtensionTabs,
   subtitleForTab,
   tabFromPath,
@@ -201,5 +205,56 @@ describe("icon/title/subtitle for extension tabs", () => {
     // string). We just assert it's a non-null string — the exact content
     // depends on i18n locale registration which is not loaded in this test.
     expect(typeof subtitleForTab("copilot-chat")).toBe("string");
+  });
+});
+
+function surfaceSlot(
+  overrides: Partial<ExtensionSlotContribution> = {},
+): ExtensionSlotContribution {
+  return {
+    id: "copilot-surface",
+    slot: "chat.surface",
+    kind: "module",
+    url: "/v1/clawg-ui/ui/mount.js",
+    source: { kind: "plugin", pluginId: "clawg-ui" },
+    ...overrides,
+  };
+}
+
+describe("extension slot registry", () => {
+  afterEach(() => {
+    setExtensionSlots([]);
+  });
+
+  it("registers a chat.surface slot contribution", () => {
+    setExtensionSlots([surfaceSlot()]);
+    const hit = getSlotContribution("chat.surface");
+    expect(hit?.id).toBe("copilot-surface");
+    expect(hit?.url).toBe("/v1/clawg-ui/ui/mount.js");
+  });
+
+  it("returns undefined for an unfilled slot", () => {
+    expect(getSlotContribution("chat.surface")).toBeUndefined();
+  });
+
+  it("drops disabled slot contributions", () => {
+    setExtensionSlots([surfaceSlot({ disabled: true })]);
+    expect(getSlotContribution("chat.surface")).toBeUndefined();
+  });
+
+  it("keeps only the first claimant per slot (defense in depth)", () => {
+    setExtensionSlots([
+      surfaceSlot({ id: "first", url: "/v1/first/mount.js" }),
+      surfaceSlot({ id: "second", url: "/v1/second/mount.js" }),
+    ]);
+    expect(getSlotContribution("chat.surface")?.id).toBe("first");
+    expect(getExtensionSlots()).toHaveLength(1);
+  });
+
+  it("setExtensionSlots([]) clears any previously installed slot", () => {
+    setExtensionSlots([surfaceSlot()]);
+    setExtensionSlots([]);
+    expect(getSlotContribution("chat.surface")).toBeUndefined();
+    expect(getExtensionSlots()).toEqual([]);
   });
 });
