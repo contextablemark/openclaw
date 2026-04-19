@@ -243,6 +243,7 @@ function attachIframePostMessageBridge(
   // the ref across renders). We reattach with the current props closure so
   // ctx changes (theme / token / nonce) are picked up.
   const existing = iframeBridges.get(element);
+  const isReattach = existing !== undefined;
   if (existing) {
     window.removeEventListener("message", existing);
     iframeBridges.delete(element);
@@ -272,6 +273,16 @@ function attachIframePostMessageBridge(
   };
   window.addEventListener("message", listener);
   iframeBridges.set(element, listener);
+
+  // If Lit re-bound the ref (same iframe element, new props), the iframe
+  // already ran its initial `openclaw:ready` handshake during mount — it has
+  // no reason to ping us again, so we must proactively push the updated ctx.
+  // This covers session switches, theme toggles, token refreshes, and
+  // reloadNonce bumps. On first attach we skip this — the iframe's mount-time
+  // `openclaw:ready` (or its retry ping) will drive the initial delivery.
+  if (isReattach) {
+    sendContextToIframe(element, props.ctx);
+  }
 
   // Tear the listener down when the iframe leaves the DOM. We piggy-back on
   // the element's connectedCallback lifecycle via a MutationObserver on the

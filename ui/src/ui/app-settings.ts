@@ -302,6 +302,17 @@ async function refreshAgentsTab(host: SettingsHost, app: SettingsAppHost) {
 
 export async function refreshActiveTab(host: SettingsHost) {
   const app = host as unknown as SettingsAppHost;
+  // Bump the reload nonce for the active tab unconditionally. Extension tabs
+  // and slot contributions inside built-in tabs (e.g. `chat.surface`) read
+  // this nonce from their ctx and can use it as a "the user asked for a
+  // refresh" signal. Harmless for tabs that don't surface extensions.
+  if (typeof host.tab === "string" && host.tab.length > 0 && host.extensionTabReloadNonces) {
+    const prev = host.extensionTabReloadNonces[host.tab] ?? 0;
+    host.extensionTabReloadNonces = {
+      ...host.extensionTabReloadNonces,
+      [host.tab]: prev + 1,
+    };
+  }
   switch (host.tab) {
     case "config":
     case "communications":
@@ -368,16 +379,8 @@ export async function refreshActiveTab(host: SettingsHost) {
       scheduleLogsScroll(host as unknown as Parameters<typeof scheduleLogsScroll>[0], true);
       return;
     default: {
-      // Extension-contributed tabs own their own lifecycle. Refreshing just
-      // bumps the per-tab reload nonce so the extension-tab view re-renders
-      // and the module-kind mount or iframe reload can take effect.
-      if (typeof host.tab === "string" && host.tab.length > 0) {
-        const prev = host.extensionTabReloadNonces[host.tab] ?? 0;
-        host.extensionTabReloadNonces = {
-          ...host.extensionTabReloadNonces,
-          [host.tab]: prev + 1,
-        };
-      }
+      // Extension-contributed tabs own their own lifecycle. The nonce bump at
+      // the top of this function is all they need to react to a re-click.
       return;
     }
   }
