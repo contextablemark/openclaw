@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { render } from "lit";
+import { html, render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { getSafeLocalStorage } from "../../local-storage.ts";
 import { renderChatSessionSelect } from "../app-render.helpers.ts";
@@ -2207,5 +2207,80 @@ describe("chat view", () => {
 
     expect(container.textContent).not.toContain("Tool input");
     expect(container.textContent).toContain('"status": "error"');
+  });
+
+  describe("surfaceOverride (chat.surface slot seam)", () => {
+    it("renders the override in place of the built-in message thread", () => {
+      const container = document.createElement("div");
+      render(
+        renderChat(
+          createProps({
+            messages: [
+              {
+                role: "assistant",
+                content: [{ type: "text", text: "Built-in thread content" }],
+                timestamp: 1,
+              },
+            ],
+            surfaceOverride: html`<div class="ext-surface">EXTENSION_OWNS_SURFACE</div>`,
+          }),
+        ),
+        container,
+      );
+      expect(container.querySelector(".ext-surface")?.textContent).toBe("EXTENSION_OWNS_SURFACE");
+      // Built-in transcript should not render when the override is present.
+      expect(container.textContent).not.toContain("Built-in thread content");
+    });
+
+    it("hides the built-in input bar when an override is set", () => {
+      const container = document.createElement("div");
+      render(
+        renderChat(
+          createProps({
+            surfaceOverride: html`<div class="ext-surface">ext</div>`,
+          }),
+        ),
+        container,
+      );
+      expect(container.querySelector(".agent-chat__input")).toBeNull();
+    });
+
+    it("keeps the sidebar rendering when a surface override is present", () => {
+      const container = document.createElement("div");
+      render(
+        renderChat(
+          createProps({
+            sidebarOpen: true,
+            sidebarContent: { kind: "markdown", content: "## sidebar body" },
+            onCloseSidebar: () => undefined,
+            surfaceOverride: html`<div class="ext-surface">ext</div>`,
+          }),
+        ),
+        container,
+      );
+      expect(container.querySelector(".chat-sidebar")).not.toBeNull();
+      expect(container.textContent).toContain("sidebar body");
+    });
+
+    it("renders the built-in thread + input when surfaceOverride is undefined", () => {
+      // Regression guard: omitting the prop must not change the default view.
+      const container = document.createElement("div");
+      render(
+        renderChat(
+          createProps({
+            messages: [
+              {
+                role: "assistant",
+                content: [{ type: "text", text: "Built-in thread content" }],
+                timestamp: 1,
+              },
+            ],
+          }),
+        ),
+        container,
+      );
+      expect(container.textContent).toContain("Built-in thread content");
+      expect(container.querySelector(".agent-chat__input")).not.toBeNull();
+    });
   });
 });

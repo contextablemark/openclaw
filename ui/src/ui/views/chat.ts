@@ -114,6 +114,15 @@ export type ChatProps = {
   onSplitRatioChange?: (ratio: number) => void;
   onChatScroll?: (event: Event) => void;
   basePath?: string;
+  /**
+   * When set, replaces the built-in message thread + input area with the
+   * given template. The surrounding chrome — search bar, pinned section,
+   * sidebar split, status banners, queue — still renders. Used by the
+   * `chat.surface` slot extension point so a plugin can own the message
+   * thread and composer while OpenClaw keeps rendering the session/agent
+   * pickers above and the sidebar/status affordances alongside.
+   */
+  surfaceOverride?: TemplateResult;
 };
 
 const COMPACTION_TOAST_DURATION_MS = 5000;
@@ -1465,7 +1474,7 @@ export function renderChat(props: ChatProps) {
           class="chat-main"
           style="flex: ${sidebarOpen ? `0 0 ${splitRatio * 100}%` : "1 1 100%"}"
         >
-          ${thread}
+          ${props.surfaceOverride ?? thread}
         </div>
 
         ${sidebarOpen
@@ -1543,158 +1552,162 @@ export function renderChat(props: ChatProps) {
           `
         : nothing}
 
-      <!-- Input bar -->
-      <div class="agent-chat__input">
-        ${renderSlashMenu(requestUpdate, props)} ${renderAttachmentPreview(props)}
+      <!-- Input bar (hidden when a slot extension owns the surface) -->
+      ${props.surfaceOverride
+        ? nothing
+        : html`
+            <div class="agent-chat__input">
+              ${renderSlashMenu(requestUpdate, props)} ${renderAttachmentPreview(props)}
 
-        <input
-          type="file"
-          accept=${CHAT_ATTACHMENT_ACCEPT}
-          multiple
-          class="agent-chat__file-input"
-          @change=${(e: Event) => handleFileSelect(e, props)}
-        />
+              <input
+                type="file"
+                accept=${CHAT_ATTACHMENT_ACCEPT}
+                multiple
+                class="agent-chat__file-input"
+                @change=${(e: Event) => handleFileSelect(e, props)}
+              />
 
-        ${vs.sttRecording && vs.sttInterimText
-          ? html`<div class="agent-chat__stt-interim">${vs.sttInterimText}</div>`
-          : nothing}
+              ${vs.sttRecording && vs.sttInterimText
+                ? html`<div class="agent-chat__stt-interim">${vs.sttInterimText}</div>`
+                : nothing}
 
-        <textarea
-          ${ref((el) => el && adjustTextareaHeight(el as HTMLTextAreaElement))}
-          .value=${props.draft}
-          dir=${detectTextDirection(props.draft)}
-          ?disabled=${!props.connected}
-          @keydown=${handleKeyDown}
-          @input=${handleInput}
-          @paste=${(e: ClipboardEvent) => handlePaste(e, props)}
-          placeholder=${vs.sttRecording ? "Listening..." : placeholder}
-          rows="1"
-        ></textarea>
+              <textarea
+                ${ref((el) => el && adjustTextareaHeight(el as HTMLTextAreaElement))}
+                .value=${props.draft}
+                dir=${detectTextDirection(props.draft)}
+                ?disabled=${!props.connected}
+                @keydown=${handleKeyDown}
+                @input=${handleInput}
+                @paste=${(e: ClipboardEvent) => handlePaste(e, props)}
+                placeholder=${vs.sttRecording ? "Listening..." : placeholder}
+                rows="1"
+              ></textarea>
 
-        <div class="agent-chat__toolbar">
-          <div class="agent-chat__toolbar-left">
-            <button
-              class="agent-chat__input-btn"
-              @click=${() => {
-                document.querySelector<HTMLInputElement>(".agent-chat__file-input")?.click();
-              }}
-              title="Attach file"
-              aria-label="Attach file"
-              ?disabled=${!props.connected}
-            >
-              ${icons.paperclip}
-            </button>
-
-            ${isSttSupported()
-              ? html`
+              <div class="agent-chat__toolbar">
+                <div class="agent-chat__toolbar-left">
                   <button
-                    class="agent-chat__input-btn ${vs.sttRecording
-                      ? "agent-chat__input-btn--recording"
-                      : ""}"
+                    class="agent-chat__input-btn"
                     @click=${() => {
-                      if (vs.sttRecording) {
-                        stopStt();
-                        vs.sttRecording = false;
-                        vs.sttInterimText = "";
-                        requestUpdate();
-                      } else {
-                        const started = startStt({
-                          onTranscript: (text, isFinal) => {
-                            if (isFinal) {
-                              const current = getDraft();
-                              const sep = current && !current.endsWith(" ") ? " " : "";
-                              props.onDraftChange(current + sep + text);
-                              vs.sttInterimText = "";
-                            } else {
-                              vs.sttInterimText = text;
-                            }
-                            requestUpdate();
-                          },
-                          onStart: () => {
-                            vs.sttRecording = true;
-                            requestUpdate();
-                          },
-                          onEnd: () => {
-                            vs.sttRecording = false;
-                            vs.sttInterimText = "";
-                            requestUpdate();
-                          },
-                          onError: () => {
-                            vs.sttRecording = false;
-                            vs.sttInterimText = "";
-                            requestUpdate();
-                          },
-                        });
-                        if (started) {
-                          vs.sttRecording = true;
-                          requestUpdate();
-                        }
-                      }
+                      document.querySelector<HTMLInputElement>(".agent-chat__file-input")?.click();
                     }}
-                    title=${vs.sttRecording ? "Stop recording" : "Voice input"}
+                    title="Attach file"
+                    aria-label="Attach file"
                     ?disabled=${!props.connected}
                   >
-                    ${vs.sttRecording ? icons.micOff : icons.mic}
+                    ${icons.paperclip}
                   </button>
-                `
-              : nothing}
-            ${tokens ? html`<span class="agent-chat__token-count">${tokens}</span>` : nothing}
-          </div>
 
-          <div class="agent-chat__toolbar-right">
-            ${nothing /* search hidden for now */}
-            ${canAbort
-              ? nothing
-              : html`
+                  ${isSttSupported()
+                    ? html`
+                        <button
+                          class="agent-chat__input-btn ${vs.sttRecording
+                            ? "agent-chat__input-btn--recording"
+                            : ""}"
+                          @click=${() => {
+                            if (vs.sttRecording) {
+                              stopStt();
+                              vs.sttRecording = false;
+                              vs.sttInterimText = "";
+                              requestUpdate();
+                            } else {
+                              const started = startStt({
+                                onTranscript: (text, isFinal) => {
+                                  if (isFinal) {
+                                    const current = getDraft();
+                                    const sep = current && !current.endsWith(" ") ? " " : "";
+                                    props.onDraftChange(current + sep + text);
+                                    vs.sttInterimText = "";
+                                  } else {
+                                    vs.sttInterimText = text;
+                                  }
+                                  requestUpdate();
+                                },
+                                onStart: () => {
+                                  vs.sttRecording = true;
+                                  requestUpdate();
+                                },
+                                onEnd: () => {
+                                  vs.sttRecording = false;
+                                  vs.sttInterimText = "";
+                                  requestUpdate();
+                                },
+                                onError: () => {
+                                  vs.sttRecording = false;
+                                  vs.sttInterimText = "";
+                                  requestUpdate();
+                                },
+                              });
+                              if (started) {
+                                vs.sttRecording = true;
+                                requestUpdate();
+                              }
+                            }
+                          }}
+                          title=${vs.sttRecording ? "Stop recording" : "Voice input"}
+                          ?disabled=${!props.connected}
+                        >
+                          ${vs.sttRecording ? icons.micOff : icons.mic}
+                        </button>
+                      `
+                    : nothing}
+                  ${tokens ? html`<span class="agent-chat__token-count">${tokens}</span>` : nothing}
+                </div>
+
+                <div class="agent-chat__toolbar-right">
+                  ${nothing /* search hidden for now */}
+                  ${canAbort
+                    ? nothing
+                    : html`
+                        <button
+                          class="btn btn--ghost"
+                          @click=${props.onNewSession}
+                          title="New session"
+                          aria-label="New session"
+                        >
+                          ${icons.plus}
+                        </button>
+                      `}
                   <button
                     class="btn btn--ghost"
-                    @click=${props.onNewSession}
-                    title="New session"
-                    aria-label="New session"
+                    @click=${() => exportMarkdown(props)}
+                    title="Export"
+                    aria-label="Export chat"
+                    ?disabled=${props.messages.length === 0}
                   >
-                    ${icons.plus}
+                    ${icons.download}
                   </button>
-                `}
-            <button
-              class="btn btn--ghost"
-              @click=${() => exportMarkdown(props)}
-              title="Export"
-              aria-label="Export chat"
-              ?disabled=${props.messages.length === 0}
-            >
-              ${icons.download}
-            </button>
 
-            ${canAbort
-              ? html`
-                  <button
-                    class="chat-send-btn chat-send-btn--stop"
-                    @click=${props.onAbort}
-                    title="Stop"
-                    aria-label="Stop generating"
-                  >
-                    ${icons.stop}
-                  </button>
-                `
-              : html`
-                  <button
-                    class="chat-send-btn"
-                    @click=${() => {
-                      if (props.draft.trim()) {
-                        inputHistory.push(props.draft);
-                      }
-                      props.onSend();
-                    }}
-                    ?disabled=${!props.connected || props.sending}
-                    title=${isBusy ? "Queue" : "Send"}
-                    aria-label=${isBusy ? "Queue message" : "Send message"}
-                  >
-                    ${icons.send}
-                  </button>
-                `}
-          </div>
-        </div>
-      </div>
+                  ${canAbort
+                    ? html`
+                        <button
+                          class="chat-send-btn chat-send-btn--stop"
+                          @click=${props.onAbort}
+                          title="Stop"
+                          aria-label="Stop generating"
+                        >
+                          ${icons.stop}
+                        </button>
+                      `
+                    : html`
+                        <button
+                          class="chat-send-btn"
+                          @click=${() => {
+                            if (props.draft.trim()) {
+                              inputHistory.push(props.draft);
+                            }
+                            props.onSend();
+                          }}
+                          ?disabled=${!props.connected || props.sending}
+                          title=${isBusy ? "Queue" : "Send"}
+                          aria-label=${isBusy ? "Queue message" : "Send message"}
+                        >
+                          ${icons.send}
+                        </button>
+                      `}
+                </div>
+              </div>
+            </div>
+          `}
     </section>
   `;
 }
