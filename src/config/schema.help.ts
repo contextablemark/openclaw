@@ -443,6 +443,24 @@ export const FIELD_HELP: Record<string, string> = {
     'For `kind: "iframe"` contributions: override the default sandbox attribute. The default is a conservative "allow-scripts allow-forms" without `allow-same-origin`.',
   "gateway.controlUi.tabExtensionAllowedOrigins":
     "DANGEROUS: additional browser origins that `tabExtensions[].url` may load from. Bare origins only (e.g. https://example.com, no path). Same-origin same-port paths do not need to be listed. Keep this empty unless you intentionally host extension tab content off-gateway and trust that origin.",
+  "gateway.controlUi.slotExtensions":
+    "Admin-declared slot contributions that replace a named region inside an existing built-in Control UI tab (for example `chat.surface` = the message thread + input area of the Chat tab). Slot contributions do not appear as sidebar tabs — the hosting tab's chrome keeps rendering while the contribution owns the slotted region. Same origin/allowlist rules as `tabExtensions`; plugin-declared slots (from openclaw.plugin.json `uiSlots`) merge with this list with config winning on id collision.",
+  "gateway.controlUi.slotExtensions[].id":
+    "Stable id unique across all slot contributions. Used for config-wins-over-plugin shadowing.",
+  "gateway.controlUi.slotExtensions[].slot":
+    "Named slot this contribution claims. v1 supports exactly `chat.surface` — the combined message thread + input area of the Chat tab. Additional slot ids (`chat.header`, `chat.sidebar`, `agents.detail`, …) land in later versions.",
+  "gateway.controlUi.slotExtensions[].kind":
+    'Rendering transport. Same semantics as `tabExtensions[].kind`: "module" dynamically imports the URL and calls `mount(container, ctx)`; "iframe" renders the URL inside a sandboxed iframe.',
+  "gateway.controlUi.slotExtensions[].url":
+    "Content URL. Same-origin paths like `/v1/my-plugin/ui/mount.js` are recommended; cross-origin URLs are blocked unless their origin is listed in gateway.controlUi.tabExtensionAllowedOrigins.",
+  "gateway.controlUi.slotExtensions[].disabled":
+    "Optional escape hatch: when true the contribution is ignored without removing the entry. Useful for disabling a plugin-declared slot contribution from config.",
+  "gateway.controlUi.slotExtensions[].translations":
+    "Inline translation bundles keyed by locale tag. Merged into the Control UI i18n store at runtime alongside `tabExtensions[].translations` from the same hello frame.",
+  "gateway.controlUi.slotExtensions[].moduleExportName":
+    'For `kind: "module"` contributions: the named export to call. Defaults to "mount".',
+  "gateway.controlUi.slotExtensions[].iframeSandbox":
+    'For `kind: "iframe"` contributions: override the default sandbox attribute. The default is a conservative "allow-scripts allow-forms" without `allow-same-origin`.',
   "gateway.controlUi.allowedOrigins":
     'Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). Required for non-loopback Control UI deployments unless dangerous Host-header fallback is explicitly enabled. Setting ["*"] means allow any browser origin and should be avoided outside tightly controlled local testing.',
   "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback":

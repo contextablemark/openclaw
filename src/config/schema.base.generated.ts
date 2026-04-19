@@ -21010,6 +21010,95 @@ export const GENERATED_BASE_CONFIG_SCHEMA: BaseConfigSchemaResponse = {
                 description:
                   "Admin-declared top-level tab contributions for the Control UI sidebar. Each entry adds a new tab (with a `group` and optional `anchor`) or replaces a built-in tab (with `replaces`). Use this for iframe or ES-module backed tabs served by a plugin or trusted off-gateway origin. Plugin-declared tabs (from openclaw.plugin.json) merge with this list; on id collision the config entry wins.",
               },
+              slotExtensions: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Slot Extension ID",
+                      description:
+                        "Stable id unique across all slot contributions. Used for config-wins-over-plugin shadowing.",
+                    },
+                    slot: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Slot",
+                      description:
+                        "Named slot this contribution claims. v1 supports exactly `chat.surface` — the combined message thread + input area of the Chat tab. Additional slot ids (`chat.header`, `chat.sidebar`, `agents.detail`, …) land in later versions.",
+                    },
+                    kind: {
+                      anyOf: [
+                        {
+                          type: "string",
+                          const: "module",
+                        },
+                        {
+                          type: "string",
+                          const: "iframe",
+                        },
+                      ],
+                      title: "Transport Kind",
+                      description:
+                        'Rendering transport. Same semantics as `tabExtensions[].kind`: "module" dynamically imports the URL and calls `mount(container, ctx)`; "iframe" renders the URL inside a sandboxed iframe.',
+                    },
+                    url: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Content URL",
+                      description:
+                        "Content URL. Same-origin paths like `/v1/my-plugin/ui/mount.js` are recommended; cross-origin URLs are blocked unless their origin is listed in gateway.controlUi.tabExtensionAllowedOrigins.",
+                    },
+                    disabled: {
+                      type: "boolean",
+                      title: "Disabled",
+                      description:
+                        "Optional escape hatch: when true the contribution is ignored without removing the entry. Useful for disabling a plugin-declared slot contribution from config.",
+                    },
+                    translations: {
+                      type: "object",
+                      propertyNames: {
+                        type: "string",
+                        minLength: 1,
+                      },
+                      additionalProperties: {
+                        type: "object",
+                        propertyNames: {
+                          type: "string",
+                          minLength: 1,
+                        },
+                        additionalProperties: {
+                          type: "string",
+                        },
+                      },
+                      title: "Inline Translations",
+                      description:
+                        "Inline translation bundles keyed by locale tag. Merged into the Control UI i18n store at runtime alongside `tabExtensions[].translations` from the same hello frame.",
+                    },
+                    moduleExportName: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Module Export Name",
+                      description:
+                        'For `kind: "module"` contributions: the named export to call. Defaults to "mount".',
+                    },
+                    iframeSandbox: {
+                      type: "string",
+                      minLength: 1,
+                      title: "Iframe Sandbox",
+                      description:
+                        'For `kind: "iframe"` contributions: override the default sandbox attribute. The default is a conservative "allow-scripts allow-forms" without `allow-same-origin`.',
+                    },
+                  },
+                  required: ["id", "slot", "kind", "url"],
+                  additionalProperties: false,
+                },
+                title: "Control UI Slot Extensions",
+                description:
+                  "Admin-declared slot contributions that replace a named region inside an existing built-in Control UI tab (for example `chat.surface` = the message thread + input area of the Chat tab). Slot contributions do not appear as sidebar tabs — the hosting tab's chrome keeps rendering while the contribution owns the slotted region. Same origin/allowlist rules as `tabExtensions`; plugin-declared slots (from openclaw.plugin.json `uiSlots`) merge with this list with config winning on id collision.",
+              },
               tabExtensionAllowedOrigins: {
                 type: "array",
                 items: {
@@ -24671,6 +24760,51 @@ export const GENERATED_BASE_CONFIG_SCHEMA: BaseConfigSchemaResponse = {
       label: "Tab Extension Allowed Origins",
       help: "DANGEROUS: additional browser origins that `tabExtensions[].url` may load from. Bare origins only (e.g. https://example.com, no path). Same-origin same-port paths do not need to be listed. Keep this empty unless you intentionally host extension tab content off-gateway and trust that origin.",
       tags: ["access", "network"],
+    },
+    "gateway.controlUi.slotExtensions": {
+      label: "Control UI Slot Extensions",
+      help: "Admin-declared slot contributions that replace a named region inside an existing built-in Control UI tab (for example `chat.surface` = the message thread + input area of the Chat tab). Slot contributions do not appear as sidebar tabs — the hosting tab's chrome keeps rendering while the contribution owns the slotted region. Same origin/allowlist rules as `tabExtensions`; plugin-declared slots (from openclaw.plugin.json `uiSlots`) merge with this list with config winning on id collision.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].id": {
+      label: "Slot Extension ID",
+      help: "Stable id unique across all slot contributions. Used for config-wins-over-plugin shadowing.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].slot": {
+      label: "Slot",
+      help: "Named slot this contribution claims. v1 supports exactly `chat.surface` — the combined message thread + input area of the Chat tab. Additional slot ids (`chat.header`, `chat.sidebar`, `agents.detail`, …) land in later versions.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].kind": {
+      label: "Transport Kind",
+      help: 'Rendering transport. Same semantics as `tabExtensions[].kind`: "module" dynamically imports the URL and calls `mount(container, ctx)`; "iframe" renders the URL inside a sandboxed iframe.',
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].url": {
+      label: "Content URL",
+      help: "Content URL. Same-origin paths like `/v1/my-plugin/ui/mount.js` are recommended; cross-origin URLs are blocked unless their origin is listed in gateway.controlUi.tabExtensionAllowedOrigins.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].disabled": {
+      label: "Disabled",
+      help: "Optional escape hatch: when true the contribution is ignored without removing the entry. Useful for disabling a plugin-declared slot contribution from config.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].translations": {
+      label: "Inline Translations",
+      help: "Inline translation bundles keyed by locale tag. Merged into the Control UI i18n store at runtime alongside `tabExtensions[].translations` from the same hello frame.",
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].moduleExportName": {
+      label: "Module Export Name",
+      help: 'For `kind: "module"` contributions: the named export to call. Defaults to "mount".',
+      tags: ["network"],
+    },
+    "gateway.controlUi.slotExtensions[].iframeSandbox": {
+      label: "Iframe Sandbox",
+      help: 'For `kind: "iframe"` contributions: override the default sandbox attribute. The default is a conservative "allow-scripts allow-forms" without `allow-same-origin`.',
+      tags: ["network", "storage"],
     },
     "gateway.controlUi.allowedOrigins": {
       label: "Control UI Allowed Origins",

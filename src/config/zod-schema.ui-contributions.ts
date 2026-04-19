@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { UI_BUILTIN_TAB_IDS } from "./types.ui-contributions.js";
+import { UI_BUILTIN_TAB_IDS, UI_SLOT_IDS } from "./types.ui-contributions.js";
 
 const BUILTIN_TAB_ID_SET = new Set<string>(UI_BUILTIN_TAB_IDS);
+const SLOT_ID_SET = new Set<string>(UI_SLOT_IDS);
 
 const NavSectionSchema = z.union([
   z.literal("chat"),
@@ -67,6 +68,26 @@ export const UiTabContributionSchema = z
       });
     }
   });
+
+const UiSlotSchema = z
+  .string()
+  .min(1)
+  .refine((value) => SLOT_ID_SET.has(value), {
+    message: `slot must be one of: ${Array.from(SLOT_ID_SET).join(", ")}`,
+  });
+
+export const UiSlotContributionSchema = z
+  .object({
+    id: z.string().min(1),
+    slot: UiSlotSchema,
+    kind: UiTabKindSchema,
+    url: z.string().min(1),
+    disabled: z.boolean().optional(),
+    translations: z.record(z.string().min(1), z.record(z.string().min(1), z.string())).optional(),
+    moduleExportName: z.string().min(1).optional(),
+    iframeSandbox: z.string().min(1).optional(),
+  })
+  .strict();
 
 export const UiTabExtensionAllowedOriginSchema = z
   .string()

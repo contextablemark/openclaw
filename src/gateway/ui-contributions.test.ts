@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
-import type { UiTabContribution } from "../config/types.ui-contributions.js";
+import type { UiSlotContribution, UiTabContribution } from "../config/types.ui-contributions.js";
 import {
   aggregateUiContributions,
   aggregateUiContributionsForConfig,
+  aggregateUiSlotContributions,
+  aggregateUiSlotContributionsForConfig,
+  type PluginUiSlotSource,
   type PluginUiTabSource,
 } from "./ui-contributions.js";
 
@@ -380,5 +383,140 @@ describe("aggregateUiContributionsForConfig", () => {
     });
     expect(result.warnings).toEqual([]);
     expect(result.contributions).toHaveLength(1);
+  });
+});
+
+function slot(overrides: Partial<UiSlotContribution> = {}): UiSlotContribution {
+  return {
+    id: "copilot-surface",
+    slot: "chat.surface",
+    kind: "module",
+    url: "/v1/clawg-ui/ui/mount.js",
+    ...overrides,
+  };
+}
+
+describe("aggregateUiSlotContributions", () => {
+  it("accepts a same-origin slot contribution", () => {
+    const result = aggregateUiSlotContributions({
+      configContributions: [slot()],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.slot).toBe("chat.surface");
+    expect(result.contributions[0]?.source).toEqual({ kind: "config" });
+  });
+
+  it("tags plugin contributions with their pluginId", () => {
+    const result = aggregateUiSlotContributions({
+      pluginContributions: [{ pluginId: "clawg-ui", slots: [slot()] }],
+    });
+    expect(result.contributions[0]?.source).toEqual({ kind: "plugin", pluginId: "clawg-ui" });
+  });
+
+  it("rejects unknown slot ids", () => {
+    const result = aggregateUiSlotContributions({
+      configContributions: [slot({ slot: "chat.header" as never })],
+    });
+    expect(result.contributions).toEqual([]);
+    expect(result.warnings[0]?.code).toBe("invalid-slot");
+  });
+
+  it("drops disabled entries with a warning", () => {
+    const result = aggregateUiSlotContributions({
+      configContributions: [slot({ disabled: true })],
+    });
+    expect(result.contributions).toEqual([]);
+    expect(result.warnings[0]?.code).toBe("disabled");
+  });
+
+  it("only allows one contribution per slot id; warns on the second", () => {
+    const result = aggregateUiSlotContributions({
+      configContributions: [slot(), slot({ id: "second", url: "/v1/other/mount.js" })],
+    });
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.id).toBe("copilot-surface");
+    expect(result.warnings[0]?.code).toBe("duplicate-slot");
+  });
+
+  it("config shadows plugin on same id and releases the plugin's slot claim", () => {
+    const result = aggregateUiSlotContributions({
+      pluginContributions: [{ pluginId: "clawg-ui", slots: [slot()] }],
+      configContributions: [slot({ url: "/v1/admin-override/mount.js" })],
+    });
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.url).toBe("/v1/admin-override/mount.js");
+    expect(result.contributions[0]?.source).toEqual({ kind: "config" });
+    expect(result.warnings.map((w) => w.code)).toContain("duplicate-id");
+    // No duplicate-slot warning — the plugin entry is cleanly replaced.
+    expect(result.warnings.map((w) => w.code)).not.toContain("duplicate-slot");
+  });
+
+  it("rejects cross-origin urls that are not in the allowlist", () => {
+    const result = aggregateUiSlotContributions({
+      configContributions: [slot({ url: "https://evil.example.com/mount.js" })],
+      allowedCrossOrigins: ["https://extensions.example.com"],
+    });
+    expect(result.contributions).toEqual([]);
+    expect(result.warnings[0]?.code).toBe("cross-origin-blocked");
+  });
+
+  it("allows allowlisted cross-origin urls", () => {
+    const result = aggregateUiSlotContributions({
+      configContributions: [slot({ url: "https://extensions.example.com/mount.js" })],
+      allowedCrossOrigins: ["https://extensions.example.com"],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions).toHaveLength(1);
+  });
+});
+
+describe("aggregateUiSlotContributionsForConfig", () => {
+  function bundledSlotPlugin(
+    id: string,
+    uiSlots: UiSlotContribution[],
+    overrides: Partial<PluginUiSlotSource> = {},
+  ): PluginUiSlotSource {
+    return { id, origin: "bundled", enabledByDefault: true, uiSlots, ...overrides };
+  }
+
+  it("collects slots from enabled bundled plugins", () => {
+    const result = aggregateUiSlotContributionsForConfig({
+      config: {},
+      pluginSources: [bundledSlotPlugin("clawg-ui", [slot()])],
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.contributions).toHaveLength(1);
+  });
+
+  it("filters out plugins disabled in config", () => {
+    const config: OpenClawConfig = {
+      plugins: { entries: { "clawg-ui": { enabled: false } } },
+    };
+    const result = aggregateUiSlotContributionsForConfig({
+      config,
+      pluginSources: [bundledSlotPlugin("clawg-ui", [slot()])],
+    });
+    expect(result.contributions).toEqual([]);
+  });
+
+  it("merges plugin slots with admin-declared slotExtensions", () => {
+    const config: OpenClawConfig = {
+      gateway: {
+        controlUi: {
+          slotExtensions: [slot({ id: "admin-surface", url: "/v1/admin/mount.js" })],
+        },
+      },
+    };
+    const result = aggregateUiSlotContributionsForConfig({
+      config,
+      pluginSources: [
+        bundledSlotPlugin("clawg-ui", [slot({ id: "clawg-surface", url: "/v1/clawg/mount.js" })]),
+      ],
+    });
+    // Plugin takes the slot first, admin entry warns on duplicate-slot.
+    expect(result.contributions).toHaveLength(1);
+    expect(result.contributions[0]?.id).toBe("clawg-surface");
+    expect(result.warnings.map((w) => w.code)).toContain("duplicate-slot");
   });
 });

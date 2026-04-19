@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { GatewayClientIdSchema, GatewayClientModeSchema, NonEmptyString } from "./primitives.js";
 import { SnapshotSchema, StateVersionSchema } from "./snapshot.js";
-import { UiTabContributionSchema } from "./ui-contributions.js";
+import { UiSlotContributionSchema, UiTabContributionSchema } from "./ui-contributions.js";
 
 export const TickEventSchema = Type.Object(
   {
@@ -128,6 +128,12 @@ export const HelloOkSchema = Type.Object(
      * to contribute; older clients ignore the field.
      */
     uiTabs: Type.Optional(Type.Array(UiTabContributionSchema)),
+    /**
+     * Aggregated Control UI slot contributions that replace a named region
+     * inside an existing tab (plugin manifests + `gateway.controlUi.slotExtensions`).
+     * Absent when none are contributed.
+     */
+    uiSlots: Type.Optional(Type.Array(UiSlotContributionSchema)),
   },
   { additionalProperties: false },
 );

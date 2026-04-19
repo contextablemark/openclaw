@@ -1,5 +1,5 @@
 import type { SecretInput } from "./types.secrets.js";
-import type { UiTabContribution } from "./types.ui-contributions.js";
+import type { UiSlotContribution, UiTabContribution } from "./types.ui-contributions.js";
 
 export type GatewayBindMode = "auto" | "lan" | "loopback" | "custom" | "tailnet";
 
@@ -107,6 +107,14 @@ export type GatewayControlUiConfig = {
    * origin is listed in `tabExtensionAllowedOrigins`.
    */
   tabExtensions?: UiTabContribution[];
+  /**
+   * Admin-declared slot contributions that replace a named region inside an
+   * existing built-in tab (for example `chat.surface` = the message thread +
+   * input area of the Chat tab). Slot contributions do not appear as sidebar
+   * tabs — the hosting tab's chrome keeps rendering while the contribution
+   * owns the slotted region. Same origin/allowlist rules as `tabExtensions`.
+   */
+  slotExtensions?: UiSlotContribution[];
   /**
    * DANGEROUS: Additional browser origins (e.g. https://...) that
    * `tabExtensions` may load from. Same-origin same-port paths do not need to

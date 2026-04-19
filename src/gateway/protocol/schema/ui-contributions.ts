@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { UI_BUILTIN_TAB_IDS } from "../../../config/types.ui-contributions.js";
+import { UI_BUILTIN_TAB_IDS, UI_SLOT_IDS } from "../../../config/types.ui-contributions.js";
 import { NonEmptyString } from "./primitives.js";
 
 /**
@@ -55,6 +55,23 @@ export const UiTabContributionSchema = Type.Object(
     subtitle: Type.Optional(NonEmptyString),
     translations: Type.Optional(TranslationsSchema),
     icon: Type.Optional(NonEmptyString),
+    moduleExportName: Type.Optional(NonEmptyString),
+    iframeSandbox: Type.Optional(NonEmptyString),
+    source: UiTabSourceSchema,
+  },
+  { additionalProperties: false },
+);
+
+const SlotIdSchema = Type.Union(UI_SLOT_IDS.map((id) => Type.Literal(id)));
+
+export const UiSlotContributionSchema = Type.Object(
+  {
+    id: NonEmptyString,
+    slot: SlotIdSchema,
+    kind: TabKindSchema,
+    url: NonEmptyString,
+    disabled: Type.Optional(Type.Boolean()),
+    translations: Type.Optional(TranslationsSchema),
     moduleExportName: Type.Optional(NonEmptyString),
     iframeSandbox: Type.Optional(NonEmptyString),
     source: UiTabSourceSchema,

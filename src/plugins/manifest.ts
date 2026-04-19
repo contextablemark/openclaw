@@ -3,7 +3,7 @@ import path from "node:path";
 import JSON5 from "json5";
 import type { ChannelConfigRuntimeSchema } from "../channels/plugins/types.config.js";
 import { MANIFEST_KEY } from "../compat/legacy-names.js";
-import type { UiTabContribution } from "../config/types.ui-contributions.js";
+import type { UiSlotContribution, UiTabContribution } from "../config/types.ui-contributions.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { normalizeOptionalString } from "../shared/string-coerce.js";
 import { normalizeTrimmedStringList } from "../shared/string-normalization.js";
@@ -197,6 +197,13 @@ export type PluginManifest = {
    * and emits the validated list to clients on hello.
    */
   uiTabs?: UiTabContribution[];
+  /**
+   * Contributed slot replacements that render inside existing built-in tabs
+   * (for example `chat.surface`). Aggregated with admin-declared
+   * `gateway.controlUi.slotExtensions` and emitted alongside `uiTabs` on
+   * hello. Does not surface as a sidebar tab.
+   */
+  uiSlots?: UiSlotContribution[];
   /**
    * Static capability ownership snapshot used for manifest-driven discovery,
    * compat wiring, and contract coverage without importing plugin runtime.
@@ -727,6 +734,7 @@ export function loadPluginManifest(
   }
 
   const uiTabs = normalizeUiTabs(raw.uiTabs);
+  const uiSlots = normalizeUiSlots(raw.uiSlots);
 
   return {
     ok: true,
@@ -758,12 +766,41 @@ export function loadPluginManifest(
       version,
       uiHints,
       uiTabs,
+      uiSlots,
       contracts,
       configContracts,
       channelConfigs,
     },
     manifestPath,
   };
+}
+
+function normalizeUiSlots(raw: unknown): UiSlotContribution[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const normalized: UiSlotContribution[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const id = normalizeOptionalString(entry.id);
+    const slot = normalizeOptionalString(entry.slot);
+    const kind = normalizeOptionalString(entry.kind);
+    const url = normalizeOptionalString(entry.url);
+    if (!id || !slot || !url) {
+      continue;
+    }
+    if (kind !== "module" && kind !== "iframe") {
+      continue;
+    }
+    // Keep the raw entry shape — the gateway aggregator applies strict
+    // contract validation (slot id, url scheme, allowlist) via zod. Manifest
+    // parsing stays forgiving so one malformed slot entry doesn't take the
+    // plugin offline.
+    normalized.push({ ...entry, id, slot, kind, url } as UiSlotContribution);
+  }
+  return normalized.length > 0 ? normalized : undefined;
 }
 
 function normalizeUiTabs(raw: unknown): UiTabContribution[] | undefined {

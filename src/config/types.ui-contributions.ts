@@ -112,3 +112,54 @@ export type UiTabContribution = {
   /** `kind: "iframe"`-only: override the default sandbox attribute. */
   iframeSandbox?: string;
 };
+
+/**
+ * Named slot ids that Control UI tabs expose for contributed replacement. Slot
+ * contributions render *inside* an existing tab — the Chat tab's chrome
+ * (session/agent/thinking picker, status banners, sidebar) keeps rendering
+ * while the slotted contribution owns the named region.
+ *
+ * v1 ships exactly one slot id (`chat.surface` = message thread + input area,
+ * combined). The string union is intentional — adding a new slot is a one-line
+ * change here plus a matching extraction in the hosting tab.
+ */
+export const UI_SLOT_IDS = ["chat.surface"] as const;
+
+export type UiSlot = (typeof UI_SLOT_IDS)[number];
+
+/**
+ * A contribution that claims a named slot inside an existing tab. Unlike
+ * `UiTabContribution`, slot contributions do not carry label/icon/anchor/group
+ * — they don't appear in the sidebar. The hosting tab's chrome surfaces the
+ * affordances; the slot just swaps out a specific region of the body.
+ */
+export type UiSlotContribution = {
+  /** Stable id unique across all slot contributions. */
+  id: string;
+
+  /** Which named slot the contribution claims. */
+  slot: UiSlot;
+
+  /** Rendering transport — same semantics as `UiTabContribution.kind`. */
+  kind: UiTabKind;
+
+  /** Content URL; same origin/allowlist rules as tab contributions. */
+  url: string;
+
+  /** Optional escape hatch: hide the contribution without removing it. */
+  disabled?: boolean;
+
+  /**
+   * Inline translation bundles keyed by locale tag. Merged into the Control UI
+   * i18n store at runtime alongside any `uiTabs[].translations` in the same
+   * hello frame — the single `clearDynamicTranslations` call on hello covers
+   * both contribution kinds.
+   */
+  translations?: Record<string, Record<string, string>>;
+
+  /** `kind: "module"`-only: the ESM export name to call. Defaults to "mount". */
+  moduleExportName?: string;
+
+  /** `kind: "iframe"`-only: override the default sandbox attribute. */
+  iframeSandbox?: string;
+};

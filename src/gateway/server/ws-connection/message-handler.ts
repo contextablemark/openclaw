@@ -91,7 +91,10 @@ import {
 import { handleGatewayRequest } from "../../server-methods.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../../server-methods/types.js";
 import { formatError } from "../../server-utils.js";
-import { resolveUiTabContributionsForHello } from "../../ui-contributions.js";
+import {
+  resolveUiSlotContributionsForHello,
+  resolveUiTabContributionsForHello,
+} from "../../ui-contributions.js";
 import { formatForLog, logWs } from "../../ws-log.js";
 import { truncateCloseReason } from "../close-reason.js";
 import {
@@ -1239,6 +1242,27 @@ export function attachGatewayWsMessageHandler(params: {
             return undefined;
           }
         })();
+        const uiSlotContributions = (() => {
+          if (!isOperatorUiClient(connectParams.client)) {
+            return undefined;
+          }
+          try {
+            const result = resolveUiSlotContributionsForHello({ config: configSnapshot });
+            for (const warning of result.warnings) {
+              logGateway.warn("ui-slot-extension: " + warning.message, {
+                code: warning.code,
+                contributionId: warning.contributionId,
+                source: warning.source,
+              });
+            }
+            return result.contributions.length > 0 ? result.contributions : undefined;
+          } catch (err) {
+            logGateway.warn("ui-slot-extension: failed to resolve slot contributions", {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return undefined;
+          }
+        })();
         const helloOk = {
           type: "hello-ok",
           protocol: PROTOCOL_VERSION,
@@ -1266,6 +1290,7 @@ export function attachGatewayWsMessageHandler(params: {
             tickIntervalMs: TICK_INTERVAL_MS,
           },
           ...(uiTabContributions ? { uiTabs: uiTabContributions } : {}),
+          ...(uiSlotContributions ? { uiSlots: uiSlotContributions } : {}),
         };
 
         clearHandshakeTimer();

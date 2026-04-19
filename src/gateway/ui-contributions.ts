@@ -19,7 +19,10 @@
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import {
   UI_BUILTIN_TAB_IDS,
+  UI_SLOT_IDS,
   type UiBuiltinTabId,
+  type UiSlot,
+  type UiSlotContribution,
   type UiTabContribution,
 } from "../config/types.ui-contributions.js";
 import {
@@ -309,6 +312,216 @@ export function resolveUiTabContributionsForHello(params: {
     env: params.env,
   });
   return aggregateUiContributionsForConfig({
+    config: params.config,
+    pluginSources: registry.plugins,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Slot contributions (parallel pipeline to tabs)
+// ---------------------------------------------------------------------------
+
+export type AggregatedUiSlotContribution = UiSlotContribution & {
+  source: UiContributionSource;
+};
+
+export type UiSlotWarning = {
+  code: "duplicate-id" | "duplicate-slot" | "invalid-slot" | "cross-origin-blocked" | "disabled";
+  contributionId: string;
+  source: UiContributionSource;
+  message: string;
+};
+
+export type PluginUiSlotGroup = {
+  pluginId: string;
+  slots: ReadonlyArray<UiSlotContribution>;
+};
+
+export type AggregateUiSlotContributionsInput = {
+  pluginContributions?: ReadonlyArray<PluginUiSlotGroup>;
+  configContributions?: ReadonlyArray<UiSlotContribution>;
+  allowedCrossOrigins?: ReadonlyArray<string>;
+};
+
+export type AggregateUiSlotContributionsResult = {
+  contributions: AggregatedUiSlotContribution[];
+  warnings: UiSlotWarning[];
+};
+
+const SLOT_ID_SET = new Set<string>(UI_SLOT_IDS);
+
+export function aggregateUiSlotContributions(
+  input: AggregateUiSlotContributionsInput,
+): AggregateUiSlotContributionsResult {
+  const warnings: UiSlotWarning[] = [];
+  const byId = new Map<string, AggregatedUiSlotContribution>();
+  const claimedSlots = new Map<UiSlot, string>();
+  const allowedOrigins = normalizeAllowedOrigins(input.allowedCrossOrigins);
+
+  // Plugin contributions first so config can shadow by claiming the same id.
+  for (const group of input.pluginContributions ?? []) {
+    const source: UiContributionSource = { kind: "plugin", pluginId: group.pluginId };
+    for (const raw of group.slots) {
+      processSlotEntry(raw, source, { byId, claimedSlots, allowedOrigins, warnings });
+    }
+  }
+  for (const raw of input.configContributions ?? []) {
+    processSlotEntry(raw, CONFIG_SOURCE, { byId, claimedSlots, allowedOrigins, warnings });
+  }
+
+  return {
+    contributions: Array.from(byId.values()),
+    warnings,
+  };
+}
+
+type SlotProcessState = {
+  byId: Map<string, AggregatedUiSlotContribution>;
+  claimedSlots: Map<UiSlot, string>;
+  allowedOrigins: Set<string>;
+  warnings: UiSlotWarning[];
+};
+
+function processSlotEntry(
+  raw: UiSlotContribution,
+  source: UiContributionSource,
+  state: SlotProcessState,
+): void {
+  const { byId, claimedSlots, allowedOrigins, warnings } = state;
+  const entry: AggregatedUiSlotContribution = {
+    ...cloneSlotContribution(raw),
+    source,
+  };
+
+  if (entry.disabled) {
+    warnings.push({
+      code: "disabled",
+      contributionId: entry.id,
+      source,
+      message: `slot extension "${entry.id}" is disabled (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  if (!SLOT_ID_SET.has(entry.slot)) {
+    warnings.push({
+      code: "invalid-slot",
+      contributionId: entry.id,
+      source,
+      message: `slot extension "${entry.id}" targets unknown slot "${entry.slot}" (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  if (!isUrlAllowed(entry.url, allowedOrigins)) {
+    warnings.push({
+      code: "cross-origin-blocked",
+      contributionId: entry.id,
+      source,
+      message: `slot extension "${entry.id}" references a cross-origin url that is not in gateway.controlUi.tabExtensionAllowedOrigins (${formatSource(source)})`,
+    });
+    return;
+  }
+
+  const existing = byId.get(entry.id);
+  if (existing) {
+    if (existing.source.kind === "plugin" && source.kind === "config") {
+      // Config shadows plugin entry — same policy as tab aggregator.
+      if (claimedSlots.get(existing.slot) === entry.id) {
+        claimedSlots.delete(existing.slot);
+      }
+      warnings.push({
+        code: "duplicate-id",
+        contributionId: entry.id,
+        source,
+        message: `config slot "${entry.id}" shadows plugin contribution from "${existing.source.pluginId}"`,
+      });
+    } else {
+      warnings.push({
+        code: "duplicate-id",
+        contributionId: entry.id,
+        source,
+        message: `duplicate slot extension id "${entry.id}" (${formatSource(source)}); keeping the first entry`,
+      });
+      return;
+    }
+  }
+
+  const alreadyClaiming = claimedSlots.get(entry.slot);
+  if (alreadyClaiming && alreadyClaiming !== entry.id) {
+    warnings.push({
+      code: "duplicate-slot",
+      contributionId: entry.id,
+      source,
+      message: `slot "${entry.slot}" already claimed by "${alreadyClaiming}"; keeping the first claimant`,
+    });
+    return;
+  }
+
+  claimedSlots.set(entry.slot, entry.id);
+  byId.set(entry.id, entry);
+}
+
+function cloneSlotContribution(entry: UiSlotContribution): UiSlotContribution {
+  return {
+    ...entry,
+    translations: entry.translations
+      ? Object.fromEntries(
+          Object.entries(entry.translations).map(([locale, dict]) => [locale, { ...dict }]),
+        )
+      : undefined,
+  };
+}
+
+export type PluginUiSlotSource = {
+  id: string;
+  origin: import("../plugins/plugin-origin.types.js").PluginOrigin;
+  enabledByDefault?: boolean;
+  uiSlots?: ReadonlyArray<UiSlotContribution>;
+};
+
+/** Pure helper mirroring `aggregateUiContributionsForConfig` for slots. */
+export function aggregateUiSlotContributionsForConfig(params: {
+  config: OpenClawConfig;
+  pluginSources: ReadonlyArray<PluginUiSlotSource>;
+}): AggregateUiSlotContributionsResult {
+  const normalizedPluginsConfig = normalizePluginsConfigWithResolver(params.config.plugins);
+  const pluginContributions: PluginUiSlotGroup[] = [];
+  for (const record of params.pluginSources) {
+    if (!record.uiSlots?.length) {
+      continue;
+    }
+    const activation = resolvePluginActivationState({
+      id: record.id,
+      origin: record.origin,
+      config: normalizedPluginsConfig,
+      rootConfig: params.config,
+      enabledByDefault: record.enabledByDefault,
+    });
+    if (!activation.enabled) {
+      continue;
+    }
+    pluginContributions.push({ pluginId: record.id, slots: record.uiSlots });
+  }
+  return aggregateUiSlotContributions({
+    pluginContributions,
+    configContributions: params.config.gateway?.controlUi?.slotExtensions ?? [],
+    allowedCrossOrigins: params.config.gateway?.controlUi?.tabExtensionAllowedOrigins,
+  });
+}
+
+/** Resolver called from the hello builder for slot contributions. */
+export function resolveUiSlotContributionsForHello(params: {
+  config: OpenClawConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): AggregateUiSlotContributionsResult {
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  return aggregateUiSlotContributionsForConfig({
     config: params.config,
     pluginSources: registry.plugins,
   });

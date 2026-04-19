@@ -25,6 +25,7 @@ import {
   SessionSendPolicySchema,
 } from "./zod-schema.session.js";
 import {
+  UiSlotContributionSchema,
   UiTabContributionSchema,
   UiTabExtensionAllowedOriginSchema,
 } from "./zod-schema.ui-contributions.js";
@@ -689,6 +690,7 @@ export const OpenClawSchema = z
               .optional(),
             allowExternalEmbedUrls: z.boolean().optional(),
             tabExtensions: z.array(UiTabContributionSchema).optional(),
+            slotExtensions: z.array(UiSlotContributionSchema).optional(),
             tabExtensionAllowedOrigins: z.array(UiTabExtensionAllowedOriginSchema).optional(),
             allowedOrigins: z.array(z.string()).optional(),
             dangerouslyAllowHostHeaderOriginFallback: z.boolean().optional(),
