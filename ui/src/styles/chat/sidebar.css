@@ -16,6 +16,25 @@
   transition: flex 250ms ease-out;
 }
 
+/* When a plugin contributes the chat.surface slot, the host renders either
+   a sandboxed iframe (kind: "iframe") or a div (kind: "module") in place of
+   the built-in message thread. Iframes are inline-replaced elements that
+   default to a fixed attribute size, and the module div starts empty until
+   the plugin's mount fn populates it. Stretch both so the contributed
+   surface owns the chat-main column. */
+.chat-main > .extension-tab-iframe,
+.chat-main > .extension-tab-module {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-main > .extension-tab-iframe {
+  border: 0;
+  display: block;
+}
+
 .chat-sidebar {
   flex: 1;
   min-width: 300px;

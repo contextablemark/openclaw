@@ -83,39 +83,51 @@ export function createGatewayPluginRequestHandler(params: {
       return false;
     }
     const requiresGatewayAuth = matchedPluginRoutesRequireGatewayAuth(matchedRoutes);
-    if (requiresGatewayAuth && dispatchContext?.gatewayAuthSatisfied !== true) {
-      log.warn(`plugin http route blocked without gateway auth (${pathContext.canonicalPath})`);
-      return false;
+    // CORS preflight (OPTIONS) is never credentialed by the browser, so a
+    // gateway-auth plugin route that wants to be reachable cross-origin — for
+    // example a UI bundle served to a sandboxed iframe with an opaque "null"
+    // origin — would be unreachable if we enforced auth on the preflight.
+    // Skip the auth and scope fail-closed gates for OPTIONS and let the
+    // plugin handler own the Access-Control-* response headers. The actual
+    // non-preflight request still hits the normal auth path above.
+    const isCorsPreflight = req.method === "OPTIONS";
+    if (!isCorsPreflight) {
+      if (requiresGatewayAuth && dispatchContext?.gatewayAuthSatisfied !== true) {
+        log.warn(`plugin http route blocked without gateway auth (${pathContext.canonicalPath})`);
+        return false;
+      }
     }
     const gatewayRequestAuth = dispatchContext?.gatewayRequestAuth;
     const gatewayRequestOperatorScopes = dispatchContext?.gatewayRequestOperatorScopes;
 
     // Fail closed before invoking any handlers when matched gateway routes are
     // missing the runtime auth/scope context they require.
-    for (const route of matchedRoutes) {
-      if (route.auth !== "gateway") {
-        continue;
-      }
-      if (route.gatewayRuntimeScopeSurface === "trusted-operator") {
-        if (!gatewayRequestAuth) {
+    if (!isCorsPreflight) {
+      for (const route of matchedRoutes) {
+        if (route.auth !== "gateway") {
+          continue;
+        }
+        if (route.gatewayRuntimeScopeSurface === "trusted-operator") {
+          if (!gatewayRequestAuth) {
+            log.warn(
+              `plugin http route blocked without caller auth context (${pathContext.canonicalPath})`,
+            );
+            return false;
+          }
+          continue;
+        }
+        if (gatewayRequestOperatorScopes === undefined) {
           log.warn(
-            `plugin http route blocked without caller auth context (${pathContext.canonicalPath})`,
+            `plugin http route blocked without caller scope context (${pathContext.canonicalPath})`,
           );
           return false;
         }
-        continue;
-      }
-      if (gatewayRequestOperatorScopes === undefined) {
-        log.warn(
-          `plugin http route blocked without caller scope context (${pathContext.canonicalPath})`,
-        );
-        return false;
       }
     }
 
     for (const route of matchedRoutes) {
       let runtimeScopes: readonly string[] = [];
-      if (route.auth === "gateway") {
+      if (route.auth === "gateway" && !isCorsPreflight) {
         if (route.gatewayRuntimeScopeSurface === "trusted-operator") {
           runtimeScopes = resolvePluginRouteRuntimeOperatorScopes(
             req,

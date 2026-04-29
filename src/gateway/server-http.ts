@@ -449,6 +449,30 @@ function buildPluginRequestStages(params: {
         if ((await params.getGatewayAuthBypassPaths()).has(params.requestPath)) {
           return false;
         }
+        // CORS preflight (OPTIONS) bypass: the browser never attaches
+        // credentials to a preflight request, so enforcing gateway auth here
+        // would make any CORS-enabled plugin route unreachable from a
+        // cross-origin caller (including a sandboxed iframe whose document
+        // origin is opaque "null"). Let the plugin handler own the preflight
+        // response — it's responsible for setting the Access-Control-*
+        // headers and the 204 status. The subsequent non-preflight request
+        // still goes through the normal auth path below.
+        if (params.req.method === "OPTIONS") {
+          return false;
+        }
+        // Pin CORS-permissive response headers for cross-origin callers
+        // before we run auth: if auth rejects the request with 401/403, the
+        // browser still needs those headers to surface the status code and
+        // body to the page script (otherwise CORS preflight/fetch just fails
+        // opaquely, which hides the real auth failure). We only do this when
+        // the request carries an Origin header — plain server-to-server
+        // requests and same-origin loads don't need it.
+        const originHeader = params.req.headers.origin;
+        if (typeof originHeader === "string" && originHeader.length > 0) {
+          params.res.setHeader("Access-Control-Allow-Origin", "*");
+          params.res.setHeader("Access-Control-Allow-Headers", "authorization, content-type");
+          params.res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+        }
         const requestAuth = await authorizeGatewayHttpRequestOrReply({
           req: params.req,
           res: params.res,
